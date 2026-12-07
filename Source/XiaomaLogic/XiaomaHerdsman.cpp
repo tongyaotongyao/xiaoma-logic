@@ -57,14 +57,14 @@ AXiaomaHerdsman::AXiaomaHerdsman()
     CameraBoom->SetupAttachment(RootComponent);
     CameraBoom->SetUsingAbsoluteRotation(true);
     CameraBoom->SetRelativeRotation(FRotator(-56.f, 90.f, 0.f));
-    CameraBoom->TargetArmLength = 760.f;
+    CameraBoom->TargetArmLength = 1900.f;
     CameraBoom->bDoCollisionTest = false;
     CameraBoom->bEnableCameraLag = true;
     CameraBoom->CameraLagSpeed = 10.f;
 
     FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
     FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
-    FollowCamera->SetFieldOfView(54.f);
+    FollowCamera->SetFieldOfView(60.f);
 
     BuildVisuals();
 }
@@ -257,14 +257,8 @@ void AXiaomaHerdsman::UpdateCamera(float DeltaSeconds)
     {
         return;
     }
-    const float TargetArm = bOverviewCamera ? 1240.f : 760.f;
-    CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, TargetArm, DeltaSeconds, 8.f);
-
-    const FVector BoardCenter(280.f, 280.f, HerdsmanPlaneZ);
-    const FVector TargetWorld = bOverviewCamera ? BoardCenter : GetActorLocation();
-    const FVector Offset = TargetWorld - GetActorLocation();
-    const FVector CurrentOffset = CameraBoom->GetRelativeLocation();
-    CameraBoom->SetRelativeLocation(FMath::VInterpTo(CurrentOffset, Offset, DeltaSeconds, 8.f));
+    CameraBoom->TargetArmLength = FMath::FInterpTo(
+        CameraBoom->TargetArmLength, 1900.f, DeltaSeconds, 8.f);
 }
 
 void AXiaomaHerdsman::Tick(float DeltaSeconds)

@@ -13,7 +13,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FXiaomaHerdsmanPushDelegate, FIntPoint /
 DECLARE_DELEGATE(FXiaomaHerdsmanSlideDelegate);
 
 /**
- * 牧马小精灵主角：自由移动、跟随相机与 Tab 全局俯视、格子坐标换算与缓冲。
+ * 牧马小精灵主角：自由移动、远景跟随相机、格子坐标换算与缓冲。
  */
 UCLASS()
 class XIAOMALOGIC_API AXiaomaHerdsman : public ACharacter

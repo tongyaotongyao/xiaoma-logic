@@ -13,7 +13,7 @@
 namespace
 {
 /** 格子边长 112，地板顶面 z≈8（与冰面、木桥同一套高度基准） */
-constexpr float CellStep = 112.f;
+constexpr float GateCellStep = 112.f;
 constexpr float FloorTopZ = 8.f;
 
 /** 横栏中心高度与截面：栏杆总高约 28，到主角膝盖以上，一眼看得出是"过不去" */
@@ -127,13 +127,13 @@ void AXiaomaGate::SetupGate(const FXiaomaGateDef& InDef, const TArray<FIntPoint>
             FVector RailScale;
             if (Dir.X != 0)
             {
-                Offset = FVector(0.f, Dir.X > 0 ? -CellStep * 0.5f : CellStep * 0.5f, 0.f);
-                RailScale = FVector(CellStep / 100.f, RailThickness, RailThickness);
+                Offset = FVector(0.f, Dir.X > 0 ? -GateCellStep * 0.5f : GateCellStep * 0.5f, 0.f);
+                RailScale = FVector(GateCellStep / 100.f, RailThickness, RailThickness);
             }
             else
             {
-                Offset = FVector(Dir.Y > 0 ? -CellStep * 0.5f : CellStep * 0.5f, 0.f, 0.f);
-                RailScale = FVector(RailThickness, CellStep / 100.f, RailThickness);
+                Offset = FVector(Dir.Y > 0 ? -GateCellStep * 0.5f : GateCellStep * 0.5f, 0.f, 0.f);
+                RailScale = FVector(RailThickness, GateCellStep / 100.f, RailThickness);
             }
 
             RailMeshes.Add(AddPart(TEXT("GateRail"), Cube, Center + Offset + FVector(0.f, 0.f, RailZ),
@@ -166,7 +166,7 @@ void AXiaomaGate::OnHerdsmanEnterCell(FIntPoint Cell)
     {
         return;
     }
-    // 先广播再开门：这一刻门还是关着的，调用方压下的快照才能把门复原
+    // 开门前先广播：快照记下门关闭的状态，按 Z 可以撤销开门。
     OnOpened.ExecuteIfBound(this);
     Open();
 }
@@ -200,7 +200,7 @@ void AXiaomaGate::LoadState(const TArray<uint8>& In)
 
 void AXiaomaGate::RefreshVisuals()
 {
-    // 开门就把栏杆藏起来：矮栏杆已经"落进地里"，只剩踏板变暗作为走过的痕迹
+    // 开门后隐藏栏杆并压下踏板，表示这个开关已经使用。
     for (UStaticMeshComponent* Rail : RailMeshes)
     {
         if (Rail)

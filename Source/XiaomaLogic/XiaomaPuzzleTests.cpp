@@ -18,6 +18,21 @@ bool FXiaomaPuzzleTest::RunTest(const FString& Parameters)
         return false;
     }
     TestEqual(TEXT("Level count"), Levels.Num(), 25);
+    const int32 ExpectedNoticeSteleCounts[25] = {
+        1, 0, 2, 0, 0, 2, 0, 0, 1, 0, 2, 0, 1, 0, 0, 2, 0, 1, 0, 0, 1, 1, 0, 0, 0
+    };
+    for (int32 Index = 0; Index < Levels.Num(); ++Index)
+    {
+        TestEqual(FString::Printf(TEXT("Level %d notice stele count"), Levels[Index].Id),
+            Levels[Index].Adventure.Steles.Num(), ExpectedNoticeSteleCounts[Index]);
+        for (const FXiaomaSteleDef& Stele : Levels[Index].Adventure.Steles)
+        {
+            TestEqual(FString::Printf(TEXT("Level %d notice stele type"), Levels[Index].Id),
+                Stele.Type, FString(TEXT("notice")));
+            TestTrue(FString::Printf(TEXT("Level %d notice stele text"), Levels[Index].Id),
+                !Stele.Text.IsEmpty());
+        }
+    }
     for (const FXiaomaLevel& Level : Levels)
     {
         const FString Prefix = FString::Printf(TEXT("Level %d"), Level.Id);
@@ -112,7 +127,6 @@ bool FXiaomaPuzzleTest::RunTest(const FString& Parameters)
     FXiaomaLevel Modified = Levels[5];
     Modified.Adventure.Obstacles.Add(FIntPoint(5, 5));
     TestNotEqual(TEXT("Fingerprint tracks obstacles"), FXiaomaPuzzle::AdventureFingerprint(Modified), Fingerprint6);
-
     // 冰面：第 16 关起才配，且会进指纹（地形改了旧续局就不能再用）
     for (int32 Index = 0; Index < 15; ++Index)
     {

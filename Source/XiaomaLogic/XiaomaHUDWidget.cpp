@@ -144,6 +144,7 @@ void UXiaomaHUDWidget::BuildMenu(UCanvasPanel* Root)
     AddButton(Panel, TEXT("选择关卡"))->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnLevels);
     AddButton(Panel, TEXT("设置"))->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnSettings);
     AddButton(Panel, TEXT("退出游戏"))->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnQuit);
+
 }
 
 void UXiaomaHUDWidget::BuildLevelSelect(UCanvasPanel* Root)
@@ -186,17 +187,14 @@ void UXiaomaHUDWidget::BuildSettings(UCanvasPanel* Root)
     const bool bFull = Game.IsValid() && Game->IsFullscreen();
     AddButton(Panel, bFull ? TEXT("显示模式：全屏") : TEXT("显示模式：窗口"))
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnToggleFullscreen);
-    AddButton(Panel, Game.IsValid() && Game->IsSoundEnabled() ? TEXT("音效：开") : TEXT("音效：关"))
+    AddButton(Panel, Game.IsValid() && Game->IsSoundEnabled()
+        ? TEXT("音效：开") : TEXT("音效：关"))
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnSound);
 
     const EXiaomaSummonMode SMode = Game.IsValid() ? Game->GetSummonMode() : EXiaomaSummonMode::HoldWheel;
     const TCHAR* SText = SMode == EXiaomaSummonMode::HoldWheel ? TEXT("召唤方式：长按轮盘（松手确认）")
         : (SMode == EXiaomaSummonMode::ToggleWheel ? TEXT("召唤方式：点击切换轮盘") : TEXT("召唤方式：直接放当前色"));
     AddButton(Panel, SText)->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnCycleSummonMode);
-
-    const EXiaomaTabCameraMode CMode = Game.IsValid() ? Game->GetTabCameraMode() : EXiaomaTabCameraMode::Toggle;
-    AddButton(Panel, CMode == EXiaomaTabCameraMode::Toggle ? TEXT("视角切换：按一下切换") : TEXT("视角切换：按住看全局"))
-        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnCycleTabCameraMode);
 
     AddText(Panel, TEXT("键位设置（点击后按键盘修改）"), 16, Gold);
     const EXiaomaBindAction Pending = Game.IsValid() ? Game->GetPendingRebind() : EXiaomaBindAction::None;
@@ -213,8 +211,6 @@ void UXiaomaHUDWidget::BuildSettings(UCanvasPanel* Root)
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindInteract);
     AddButton(Panel, KeyLabel(TEXT("排除标记"), EXiaomaBindAction::Mark))
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindMark);
-    AddButton(Panel, KeyLabel(TEXT("全局 / 跟随视角"), EXiaomaBindAction::Overview))
-        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindOverview);
     AddButton(Panel, KeyLabel(TEXT("使用提示星"), EXiaomaBindAction::Hint))
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindHint);
     AddButton(Panel, KeyLabel(TEXT("撤销一步"), EXiaomaBindAction::Undo))
@@ -237,19 +233,18 @@ void UXiaomaHUDWidget::BuildGameHUD(UCanvasPanel* Root)
     // 原先恒写 "/5" 会让满血看起来像掉过血。
     AddText(Panel, FString::Printf(TEXT("生命 %d  ·  步数 %d/%d"),
         Game->GetLives(), Game->GetStepCount(), Game->GetParSteps()), 16, Gold);
-    // 宝箱数写在这里：三星的第三颗星就是「集齐本关宝箱」，目标得让玩家看得见。
-    // 第 1、2 关没有宝箱，写 "0/0" 会让人以为漏了一个，干脆显示成横杠。
+    AddText(Panel, FString::Printf(TEXT("提示星 %d  ·  已用提示 %d"),
+        Game->GetHintTokens(), Game->GetHintCount()), 16, Gold);
     const int32 ChestTotal = Game->GetChestCount();
-    const FString ChestText = ChestTotal > 0
-        ? FString::Printf(TEXT("%d/%d"), Game->GetOpenedChestCount(), ChestTotal)
-        : FString(TEXT("—"));
-    AddText(Panel, FString::Printf(TEXT("提示星 %d  ·  宝箱 %s"),
-        Game->GetHintTokens(), *ChestText), 16, Gold);
+    if (ChestTotal > 0)
+    {
+        AddText(Panel, FString::Printf(TEXT("宝箱 %d/%d"),
+            Game->GetOpenedChestCount(), ChestTotal), 16, Gold);
+    }
     AddText(Panel, FString::Printf(TEXT("四叶草 %s  ·  好感 %d  ·  连胜 %d"),
         Game->HasClover() ? TEXT("有") : TEXT("无"), Game->GetAffection(), Game->GetWinStreak()), 15, Muted);
     const FString KInteract = Game->GetKeyForAction(EXiaomaBindAction::Interact).GetDisplayName().ToString();
     const FString KMark = Game->GetKeyForAction(EXiaomaBindAction::Mark).GetDisplayName().ToString();
-    const FString KOverview = Game->GetKeyForAction(EXiaomaBindAction::Overview).GetDisplayName().ToString();
     const FString KHint = Game->GetKeyForAction(EXiaomaBindAction::Hint).GetDisplayName().ToString();
     const FString KUndo = Game->GetKeyForAction(EXiaomaBindAction::Undo).GetDisplayName().ToString();
 
@@ -267,7 +262,7 @@ void UXiaomaHUDWidget::BuildGameHUD(UCanvasPanel* Root)
     AddButton(Panel, TEXT("重开  R"))->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRestart);
     AddButton(Panel, FString::Printf(TEXT("提示星 (%d)  %s"), Game->GetHintTokens(), *KHint))
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnHint);
-    AddButton(Panel, TEXT("提交答案"), true)->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnSubmit);
+    AddButton(Panel, TEXT("提交答案  Enter"), true)->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnSubmit);
     AddButton(Panel, TEXT("暂停  Esc"))->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnPause);
 
     UVerticalBox* Legend = MakePanel(Root, FVector2D(-22.f, 24.f),
@@ -282,8 +277,8 @@ void UXiaomaHUDWidget::BuildGameHUD(UCanvasPanel* Root)
         AddText(Legend, FString::Printf(TEXT("●  %s"), Names[Colour]), 16,
             FMath::Lerp(XiaomaPalette::Regions[Colour], Ink, 0.45f));
     }
-    AddText(Legend, FString::Printf(TEXT("WASD 移动 · %s 召唤/开箱\n%s 标记 · %s 全局视角\n左键轻抚小马"),
-        *KInteract, *KMark, *KOverview), 14, Muted);
+    AddText(Legend, FString::Printf(TEXT("WASD 移动 · %s 召唤/开箱\n%s 标记 · Enter 提交\n左键轻抚小马"),
+        *KInteract, *KMark), 14, Muted);
 
     UVerticalBox* Status = MakePanel(Root, FVector2D(0.f, -14.f), FVector2D(690.f, 74.f),
         FVector2D(0.5f, 1.f), FVector2D(0.5f, 1.f));
@@ -358,10 +353,8 @@ void UXiaomaHUDWidget::OnSettings() { if (Game.IsValid()) Game->ShowSettings(); 
 void UXiaomaHUDWidget::OnCloseSettings() { if (Game.IsValid()) Game->CloseSettings(); }
 void UXiaomaHUDWidget::OnToggleFullscreen() { if (Game.IsValid()) Game->ToggleFullscreen(); }
 void UXiaomaHUDWidget::OnCycleSummonMode() { if (Game.IsValid()) Game->CycleSummonMode(); }
-void UXiaomaHUDWidget::OnCycleTabCameraMode() { if (Game.IsValid()) Game->CycleTabCameraMode(); }
 void UXiaomaHUDWidget::OnRebindInteract() { if (Game.IsValid()) Game->StartRebind(EXiaomaBindAction::Interact); }
 void UXiaomaHUDWidget::OnRebindMark() { if (Game.IsValid()) Game->StartRebind(EXiaomaBindAction::Mark); }
-void UXiaomaHUDWidget::OnRebindOverview() { if (Game.IsValid()) Game->StartRebind(EXiaomaBindAction::Overview); }
 void UXiaomaHUDWidget::OnRebindHint() { if (Game.IsValid()) Game->StartRebind(EXiaomaBindAction::Hint); }
 void UXiaomaHUDWidget::OnRebindUndo() { if (Game.IsValid()) Game->StartRebind(EXiaomaBindAction::Undo); }
 void UXiaomaHUDWidget::OnResetKeys() { if (Game.IsValid()) Game->ResetDefaultKeys(); }

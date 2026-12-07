@@ -11,6 +11,8 @@ class AXiaomaHerdsman;
 class AXiaomaIceField;
 class AXiaomaMechanism;
 class AXiaomaPickup;
+class UAudioComponent;
+class USoundWave;
 class UXiaomaHUDWidget;
 class UXiaomaSummonWheel;
 class UXiaomaSaveGame;
@@ -33,18 +35,11 @@ enum class EXiaomaSummonMode : uint8
     DirectRegion = 2
 };
 
-enum class EXiaomaTabCameraMode : uint8
-{
-    Toggle = 0,
-    Hold = 1
-};
-
 enum class EXiaomaBindAction : uint8
 {
     None = 0,
     Interact,
     Mark,
-    Overview,
     Hint,
     Undo
 };
@@ -80,8 +75,6 @@ public:
     bool IsFullscreen() const;
     void CycleSummonMode();
     EXiaomaSummonMode GetSummonMode() const;
-    void CycleTabCameraMode();
-    EXiaomaTabCameraMode GetTabCameraMode() const;
     void StartRebind(EXiaomaBindAction Action);
     void CancelRebind();
     void FinishRebind(const FKey& NewKey);
@@ -130,7 +123,7 @@ public:
     int32 GetLevelStars(int32 LevelNumber) const;
     int32 GetCurrentStars() const;
     int32 GetHintCount() const { return HintsUsed; }
-    /** 本关宝箱总数与已开数量：三星的第三颗星看「有没有集齐」，HUD 也显示它 */
+    /** 本关宝箱总数与已开数量：HUD 用于显示奖励进度，不参与星级判定 */
     int32 GetChestCount() const;
     int32 GetOpenedChestCount() const;
     const FString& GetStatusMessage() const { return StatusMessage; }
@@ -167,7 +160,7 @@ private:
     void OnBridgeCollapsing(class AXiaomaBridge* Bridge);
     /** 直接把主角搬走（撤销/读档/挨撞）之后，把"人还在不在桥上"同步给各座桥 */
     void SyncBridgeOccupancy();
-    /** 踩到围栏开关：此刻门还关着，先压一条"没开门"的快照，再让门打开 */
+    /** 围栏开门前保存状态，按 Z 可以撤销开门 */
     void OnGateOpened(class AXiaomaGate* Gate);
     /** 兜底：人已经在栏内、门却关着（存档不一致）时直接开门，别把人卡死在原地 */
     void EnsureGateConsistency();
@@ -245,4 +238,5 @@ private:
 
     UPROPERTY()
     TObjectPtr<UXiaomaSaveGame> Progress;
+
 };

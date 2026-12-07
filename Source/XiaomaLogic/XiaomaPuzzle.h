@@ -35,6 +35,14 @@ struct FXiaomaItemDef
     FIntPoint Cell = FIntPoint(0, 0);
 };
 
+/** 场上的告示石碑：站在对应格按 E 阅读提示文字。解谜石碑属于宝箱 puzzle.stele。 */
+struct FXiaomaSteleDef
+{
+    FString Type = TEXT("notice");
+    FIntPoint Cell = FIntPoint(0, 0);
+    FString Text;
+};
+
 /**
  * 宝箱谜题的一段。组合宝箱（JSON 里的 `puzzle.then`）就是多段按顺序完成：
  * 前一段做完，下一段才开始响应，最后一段完成宝箱才真正打开。
@@ -83,7 +91,7 @@ struct FXiaomaBoxDef
 
 /**
  * 色区围栏：把某个色区四周封住，主角进不去区域内的格子。
- * 踩下区域外的开关后永久打开，不能手动关上（撤销可以把「没开门」的状态退回来）。
+ * 踩下区域外的开关打开围栏，状态写入撤销快照与存档。
  *
  * 它是唯一允许盖住正解格的阻碍——关卡设计的意图就是「什么时候进这个色区」，
  * 开关摆得远一点，绕路的代价就写进 par 里。
@@ -110,6 +118,7 @@ struct FXiaomaAdventureData
     int32 ParSteps = 22;
     int32 StartLives = 3;
     TArray<FXiaomaItemDef> Items;
+    TArray<FXiaomaSteleDef> Steles;
     TArray<FXiaomaChestDef> Chests;
     /** 静态障碍：占据整格，主角不能进入，也不能召唤小马 */
     TArray<FIntPoint> Obstacles;
@@ -130,7 +139,7 @@ struct FXiaomaAdventureData
      */
     TArray<FIntPoint> Bridges;
     /**
-     * 色区围栏：把整个色区四周封住，踩下区域外的开关后永久打开。
+     * 色区围栏：把整个色区四周封住，踩下区域外的开关可以打开围栏。
      * 每道围栏是一个机关（`AXiaomaGate`），开/关状态要进撤销快照与存档。
      */
     TArray<FXiaomaGateDef> Gates;
