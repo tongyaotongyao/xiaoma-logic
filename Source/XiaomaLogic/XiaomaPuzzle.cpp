@@ -306,6 +306,30 @@ bool FXiaomaPuzzle::LoadLevels(TArray<FXiaomaLevel>& OutLevels, FString& OutErro
                     }
                 }
             }
+            const TArray<TSharedPtr<FJsonValue>>* StelesArr = nullptr;
+            if (Adv->TryGetArrayField(TEXT("steles"), StelesArr) && StelesArr)
+            {
+                for (const TSharedPtr<FJsonValue>& SteleVal : *StelesArr)
+                {
+                    const TSharedPtr<FJsonObject> SteleObj = SteleVal->AsObject();
+                    if (!SteleObj.IsValid()) continue;
+                    const TArray<TSharedPtr<FJsonValue>>* CellArr = nullptr;
+                    FXiaomaSteleDef Def;
+                    SteleObj->TryGetStringField(TEXT("type"), Def.Type);
+                    if (SteleObj->TryGetArrayField(TEXT("cell"), CellArr) && CellArr
+                        && ParseIntPoint(*CellArr, Def.Cell)
+                        && Def.Type == TEXT("notice")
+                        && SteleObj->TryGetStringField(TEXT("text"), Def.Text)
+                        && !Def.Text.TrimStartAndEnd().IsEmpty())
+                    {
+                        Level.Adventure.Steles.Add(MoveTemp(Def));
+                    }
+                    else
+                    {
+                        UE_LOG(LogTemp, Warning, TEXT("Level %d: stele needs a cell and non-empty text, ignored"), Level.Id);
+                    }
+                }
+            }
             const TArray<TSharedPtr<FJsonValue>>* ChestsArr = nullptr;
             if (Adv->TryGetArrayField(TEXT("chests"), ChestsArr) && ChestsArr)
             {

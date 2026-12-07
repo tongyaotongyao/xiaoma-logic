@@ -181,9 +181,6 @@ public:
     int32 BestStreak = 0;
 
     UPROPERTY(SaveGame)
-    bool bMusicEnabled = true;
-
-    UPROPERTY(SaveGame)
     bool bSoundEnabled = true;
 
     /** 0: 长按打开轮盘松手确认, 1: 按一下切换轮盘, 2: 直接放当前格颜色（默认） */
@@ -194,18 +191,11 @@ public:
     UPROPERTY(SaveGame)
     bool bSummonModeMigrated = false;
 
-    /** 0: 按一下 Tab 切换全局/跟随, 1: 按住 Tab 看全局 */
-    UPROPERTY(SaveGame)
-    uint8 TabCameraMode = 0;
-
     UPROPERTY(SaveGame)
     FName KeyInteract = FName("E");
 
     UPROPERTY(SaveGame)
     FName KeyMark = FName("F");
-
-    UPROPERTY(SaveGame)
-    FName KeyOverview = FName("Tab");
 
     UPROPERTY(SaveGame)
     FName KeyHint = FName("H");

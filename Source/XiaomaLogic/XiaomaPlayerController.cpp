@@ -55,19 +55,6 @@ bool AXiaomaPlayerController::InputKey(const FInputKeyParams& Params)
 
         if (Game->GetScreen() == EXiaomaScreen::Playing)
         {
-            if (Params.Key == Game->GetKeyForAction(EXiaomaBindAction::Overview))
-            {
-                if (Params.Event == IE_Pressed)
-                {
-                    Game->OverviewPressed();
-                    return true;
-                }
-                if (Params.Event == IE_Released)
-                {
-                    Game->OverviewReleased();
-                    return true;
-                }
-            }
             if (Game->IsOverviewActive())
             {
                 return Super::InputKey(Params);

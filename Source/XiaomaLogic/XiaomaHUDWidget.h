@@ -64,10 +64,8 @@ private:
     UFUNCTION() void OnCloseSettings();
     UFUNCTION() void OnToggleFullscreen();
     UFUNCTION() void OnCycleSummonMode();
-    UFUNCTION() void OnCycleTabCameraMode();
     UFUNCTION() void OnRebindInteract();
     UFUNCTION() void OnRebindMark();
-    UFUNCTION() void OnRebindOverview();
     UFUNCTION() void OnRebindHint();
     UFUNCTION() void OnRebindUndo();
     UFUNCTION() void OnResetKeys();

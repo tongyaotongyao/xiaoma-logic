@@ -62,7 +62,7 @@ class LevelDataTests(unittest.TestCase):
 
     def test_intro_levels_have_sound_deduction_traces(self):
         from Tools.rate_levels import analyse
-        data = json.loads((Path(__file__).resolve().parents[1] / 'Content/Levels/levels.json').read_text())
+        data = json.loads((Path(__file__).resolve().parents[1] / 'Content/Levels/levels.json').read_text(encoding="utf-8"))
         for level in data['levels'][:10]:
             regions = level['regions']
             result = analyse(regions)  # No answer passed to the analyser.

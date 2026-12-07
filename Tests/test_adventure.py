@@ -43,14 +43,20 @@ class AdventureDataTests(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(warnings, [])
 
+        level = copy.deepcopy(DATA["levels"][0])
+        level["adventure"]["steles"] = [{"type": "notice", "cell": [0, 0], "text": "向草场北侧前进"}]
+        stele_errors = []
+        stele_warnings = []
+        parsed = va.check_adventure(level, stele_errors, stele_warnings)
+        self.assertEqual((parsed["steles"], stele_errors, stele_warnings),
+                         ([{"type": "notice", "cell": (0, 0), "text": "向草场北侧前进"}], [], []))
+
     def test_par_uses_walk_budget(self):
         for level in DATA["levels"]:
             walkable = va.walkable_cells(adventure(level).get("obstacles") or [])
             ice = {va.as_cell(cell) for cell in adventure(level).get("ice") or []}
             bridges = {va.as_cell(cell) for cell in adventure(level).get("bridges") or []}
-            # 三星要求集齐宝箱，所以 par 的目标不只是 6 个正解格，
-            # 还要包含宝箱谜题里必须踩到的格子（见 chest_route_cells）
-            targets = solution_cells(level) | set(va.chest_route_cells(adventure(level).get("chests")))
+            targets = solution_cells(level)
             minimum = va.min_steps(adventure(level)["start"], targets,
                                    walkable, ice, bridges, gates_of(level))
             self.assertIsNotNone(minimum, level["id"])
@@ -76,9 +82,20 @@ class AdventureDataTests(unittest.TestCase):
                 self.assertNotIn(tuple(chest["cell"]), cells, level["id"])
 
     def test_opening_levels_stay_clean(self):
-        for level in DATA["levels"][:5]:
-            for key in va.UNIMPLEMENTED_KEYS:
-                self.assertFalse(adventure(level).get(key), (level["id"], key))
+        self.assertTrue(adventure(DATA["levels"][0]).get("steles"), 1)
+        self.assertTrue(adventure(DATA["levels"][2]).get("steles"), 3)
+        for level in (DATA["levels"][1], DATA["levels"][3], DATA["levels"][4]):
+            self.assertFalse(adventure(level).get("steles"), level["id"])
+
+    def test_notice_steles_introduce_each_new_mechanic(self):
+        expected = {1, 3, 6, 9, 11, 13, 16, 18, 21, 22}
+        actual = {level["id"] for level in DATA["levels"]
+                  if adventure(level).get("steles")}
+        self.assertEqual(actual, expected)
+        for level in DATA["levels"]:
+            for stele in adventure(level).get("steles") or []:
+                self.assertEqual(stele.get("type"), "notice", level["id"])
+                self.assertTrue(stele.get("text", "").strip(), level["id"])
 
     def test_obstacles_start_at_level_six(self):
         for level in DATA["levels"][:5]:
@@ -283,12 +300,12 @@ class ValidatorGuardTests(unittest.TestCase):
 
 
 class GateTests(unittest.TestCase):
-    """色区围栏：封住整个色区，踩区域外的开关后永久打开，不能手动关上。"""
+    """色区围栏：开关格位于区域外，踩到时能切换门的开关状态。"""
 
-    def test_only_level_21_has_a_gate(self):
+    def test_gates_only_appear_in_the_last_five_levels(self):
         for level in DATA["levels"][:20]:
             self.assertFalse(adventure(level).get("gates"), level["id"])
-        self.assertTrue(adventure(DATA["levels"][20]).get("gates"), 21)
+        self.assertTrue(any(adventure(level).get("gates") for level in DATA["levels"][20:]))
 
     def test_gate_switch_sits_outside_the_region(self):
         level = DATA["levels"][20]
@@ -457,19 +474,14 @@ class ChainChestTests(unittest.TestCase):
                     if stage.get("type") == "stele":
                         self.assertEqual(index, 0, "第 %s 关的石碑段不在第一段" % level["id"])
 
-    def test_third_star_needs_every_chest(self):
-        """par 必须把宝箱路线算进去，否则「步数达标 + 集齐」不可能同时满足。"""
+    def test_par_only_counts_the_six_solution_cells(self):
+        """可选宝箱路线不应改变只用于走遍六个正解格的标准步数。"""
         level = DATA["levels"][4]
         walkable = va.walkable_cells(adventure(level).get("obstacles") or [])
         gates = gates_of(level)
         solution_only = va.min_steps(adventure(level)["start"], solution_cells(level),
                                      walkable, frozenset(), frozenset(), gates)
-        with_chest = va.min_steps(
-            adventure(level)["start"],
-            solution_cells(level) | set(va.chest_route_cells(adventure(level).get("chests"))),
-            walkable, frozenset(), frozenset(), gates)
-        self.assertGreater(with_chest, solution_only, "宝箱不在正解路线上，par 应该变大")
-        self.assertLessEqual(with_chest, adventure(level)["par"])
+        self.assertEqual(adventure(level)["par"], va.par_from(solution_only))
 
     def test_too_many_stages_is_an_error(self):
         broken = copy.deepcopy(DATA)

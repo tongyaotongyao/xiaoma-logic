@@ -14,6 +14,7 @@
 #include "XiaomaPlayerController.h"
 #include "XiaomaSaveGame.h"
 #include "XiaomaSummonWheel.h"
+#include "XiaomaStele.h"
 #include "Audio.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -317,7 +318,7 @@ int32 AXiaomaGameMode::GetOpenedChestCount() const
 
 bool AXiaomaGameMode::IsSoundEnabled() const
 {
-    return Progress && Progress->bSoundEnabled;
+    return !Progress || Progress->bSoundEnabled;
 }
 
 void AXiaomaGameMode::ToggleSound()
@@ -550,24 +551,6 @@ void AXiaomaGameMode::CycleSummonMode()
     }
 }
 
-EXiaomaTabCameraMode AXiaomaGameMode::GetTabCameraMode() const
-{
-    const uint8 Val = Progress ? Progress->TabCameraMode : 0;
-    return Val == 1 ? EXiaomaTabCameraMode::Hold : EXiaomaTabCameraMode::Toggle;
-}
-
-void AXiaomaGameMode::CycleTabCameraMode()
-{
-    if (Progress)
-    {
-        Progress->TabCameraMode = (Progress->TabCameraMode + 1) % 2;
-        bOverviewToggleState = false;
-        if (Herdsman) Herdsman->SetOverviewCamera(false);
-        SaveProgress();
-        if (GameWidget) GameWidget->Refresh();
-    }
-}
-
 void AXiaomaGameMode::StartRebind(EXiaomaBindAction Action)
 {
     PendingRebind = Action;
@@ -592,7 +575,6 @@ void AXiaomaGameMode::FinishRebind(const FKey& NewKey)
     {
     case EXiaomaBindAction::Interact: Progress->KeyInteract = KeyName; break;
     case EXiaomaBindAction::Mark:     Progress->KeyMark = KeyName; break;
-    case EXiaomaBindAction::Overview: Progress->KeyOverview = KeyName; break;
     case EXiaomaBindAction::Hint:     Progress->KeyHint = KeyName; break;
     case EXiaomaBindAction::Undo:     Progress->KeyUndo = KeyName; break;
     default: break;
@@ -608,7 +590,6 @@ void AXiaomaGameMode::ResetDefaultKeys()
     {
         Progress->KeyInteract = EKeys::E.GetFName();
         Progress->KeyMark = EKeys::F.GetFName();
-        Progress->KeyOverview = EKeys::Tab.GetFName();
         Progress->KeyHint = EKeys::H.GetFName();
         Progress->KeyUndo = EKeys::Z.GetFName();
         PendingRebind = EXiaomaBindAction::None;
@@ -625,7 +606,6 @@ FKey AXiaomaGameMode::GetKeyForAction(EXiaomaBindAction Action) const
         {
         case EXiaomaBindAction::Interact: return EKeys::E;
         case EXiaomaBindAction::Mark:     return EKeys::F;
-        case EXiaomaBindAction::Overview: return EKeys::Tab;
         case EXiaomaBindAction::Hint:     return EKeys::H;
         case EXiaomaBindAction::Undo:     return EKeys::Z;
         default: return EKeys::Invalid;
@@ -636,7 +616,6 @@ FKey AXiaomaGameMode::GetKeyForAction(EXiaomaBindAction Action) const
     {
     case EXiaomaBindAction::Interact: Name = Progress->KeyInteract; break;
     case EXiaomaBindAction::Mark:     Name = Progress->KeyMark; break;
-    case EXiaomaBindAction::Overview: Name = Progress->KeyOverview; break;
     case EXiaomaBindAction::Hint:     Name = Progress->KeyHint; break;
     case EXiaomaBindAction::Undo:     Name = Progress->KeyUndo; break;
     default: break;
@@ -859,6 +838,16 @@ void AXiaomaGameMode::SpawnAdventureActors()
             Mechanisms.Add(Gate);
         }
     }
+    // 独立石碑没有可变状态，追加在所有有状态机关之后，避免改变既有关卡的快照顺序。
+    for (const FXiaomaSteleDef& SteleDef : Level->Adventure.Steles)
+    {
+        AXiaomaStele* Stele = GetWorld()->SpawnActor<AXiaomaStele>(AXiaomaStele::StaticClass());
+        if (Stele)
+        {
+            Stele->SetupStele(SteleDef, Board->GetCellWorldLocation(SteleDef.Cell));
+            Mechanisms.Add(Stele);
+        }
+    }
     NotifyMechanismsBoardChanged();
     RefreshPushPlates(false);
 }
@@ -882,9 +871,7 @@ void AXiaomaGameMode::StartLevel(int32 LevelNumber)
     HintTokens = 0;
     PettedMask = 0;
     bHasClover = false;
-    bOverviewToggleState = false;
     bRoundDirty = false;
-    if (Herdsman) Herdsman->SetOverviewCamera(false);
 
     if (bResume)
     {
@@ -933,7 +920,7 @@ void AXiaomaGameMode::StartLevel(int32 LevelNumber)
     // 存档若留下"人在围栏里、门却关着"的组合，这里直接开门，别让人卡死
     EnsureGateConsistency();
 
-    StatusMessage = TEXT("WASD 移动，E 打开召唤轮盘或开箱，F 标记排除，Tab 看全局");
+    StatusMessage = TEXT("WASD 移动，E 交互或召唤，F 标记排除，Enter 提交答案");
     BoardInputReadyAt = FPlatformTime::Seconds() + 0.25;
     SetScreen(EXiaomaScreen::Playing);
     RefreshBoardAndUI();
@@ -1065,11 +1052,11 @@ void AXiaomaGameMode::OnGateOpened(AXiaomaGate* Gate)
     {
         return;
     }
-    // 此刻门还关着：快照记的是"没开门"的那一瞬间，按 Z 能把门关回去
+    // 开门前保存快照，按 Z 可以撤销开门并恢复围栏。
     PushUndoSnapshot();
     if (UndoHistory.Num() > 0)
     {
-        // 把这条快照改成"踩开关之前"：人退回上一格、步数退回上一步。
+        // 把快照改成"踩开关之前"：人退回上一格、步数退回上一步。
         // 踩开关那一步在 OnHerdsmanCellChanged 里已经计入，所以减 1 正好抵消；
         // 这样一次撤销 = 这次开门没发生，门复原、人和步数一起回去。
         FXiaomaUndoSnapshot& Snap = UndoHistory.Last();
@@ -1080,7 +1067,7 @@ void AXiaomaGameMode::OnGateOpened(AXiaomaGate* Gate)
             Snap.StepCount = FMath::Max(0, Snap.StepCount - 1);
         }
     }
-    StatusMessage = TEXT("围栏打开了，这个色区现在可以进去（按 Z 可以回到踩开关之前）");
+    StatusMessage = TEXT("围栏打开了，这个色区现在可以进入（按 Z 可以回到踩开关之前）");
     if (GameWidget)
     {
         GameWidget->Refresh();
@@ -1185,6 +1172,18 @@ void AXiaomaGameMode::InteractPressed()
                 {
                     GameWidget->Refresh();
                 }
+            }
+            else if (const AXiaomaStele* Stele = Cast<AXiaomaStele>(Mech))
+            {
+                StatusMessage = FString::Printf(TEXT("石碑：%s"), *Stele->GetText());
+                if (GameWidget)
+                {
+                    GameWidget->Refresh();
+                }
+            }
+            if (GameWidget)
+            {
+                GameWidget->Refresh();
             }
             return;
         }
@@ -1800,15 +1799,9 @@ void AXiaomaGameMode::SubmitAnswer()
     else if (Result == EXiaomaBoardResult::Solved)
     {
         const int32 Par = Level->Adventure.ParSteps;
-        const int32 ChestTotal = GetChestCount();
-        const int32 ChestOpened = GetOpenedChestCount();
         int32 Stars = 1;
         if (StepCount <= Par) ++Stars;
-        // 第三颗星原本是「没用过提示」，但提示星本来就是解谜挣来的奖励，
-        // 奖励拿来用还要扣星，等于让玩家不敢用。改成看「有没有把本关宝箱集齐」：
-        // 开箱从可选补给变成三星必经，链式宝箱才有分量。
-        // 没有宝箱的关（第 1、2 关）自动算集齐，否则永远拿不到三星。
-        if (ChestOpened >= ChestTotal) ++Stars;
+        if (HintsUsed == 0) ++Stars;
 
         Progress->StarsByLevel[CurrentLevelIndex] = FMath::Max(
             Progress->StarsByLevel[CurrentLevelIndex], Stars);
@@ -1821,8 +1814,8 @@ void AXiaomaGameMode::SubmitAnswer()
         Progress->bHasActiveRound = false;
         // 通关后「继续游戏」落到下一关；最后一关则停在最后一关
         Progress->LastPlayedLevel = FMath::Min(Levels.Num(), CurrentLevelIndex + 2);
-        StatusMessage = FString::Printf(TEXT("通关！步数 %d/%d，宝箱 %d/%d，获得 %d 颗星，好感度 +5"),
-            StepCount, Par, ChestOpened, ChestTotal, Stars);
+        StatusMessage = FString::Printf(TEXT("通关！步数 %d/%d，获得 %d 颗星，好感度 +5"),
+            StepCount, Par, Stars);
         SetScreen(EXiaomaScreen::Won);
         if (Board)
         {
@@ -1849,8 +1842,6 @@ void AXiaomaGameMode::RestartLevel()
     WrongAttempts = 0;
     PettedMask = 0;
     bHasClover = false;
-    bOverviewToggleState = false;
-    if (Herdsman) Herdsman->SetOverviewCamera(false);
     ResetBoard();
     SpawnAdventureActors();
     if (Herdsman)
