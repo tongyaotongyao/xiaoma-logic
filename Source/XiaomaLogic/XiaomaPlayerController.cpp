@@ -55,6 +55,23 @@ bool AXiaomaPlayerController::InputKey(const FInputKeyParams& Params)
 
         if (Game->GetScreen() == EXiaomaScreen::Playing)
         {
+            if (Params.Key == Game->GetKeyForAction(EXiaomaBindAction::Overview))
+            {
+                if (Params.Event == IE_Pressed)
+                {
+                    Game->OverviewPressed();
+                    return true;
+                }
+                if (Params.Event == IE_Released)
+                {
+                    Game->OverviewReleased();
+                    return true;
+                }
+            }
+            if (Game->IsOverviewActive())
+            {
+                return Super::InputKey(Params);
+            }
             if (Params.Key == Game->GetKeyForAction(EXiaomaBindAction::Interact))
             {
                 if (Params.Event == IE_Pressed)
@@ -65,19 +82,6 @@ bool AXiaomaPlayerController::InputKey(const FInputKeyParams& Params)
                 if (Params.Event == IE_Released)
                 {
                     Game->InteractReleased();
-                    return true;
-                }
-            }
-            else if (Params.Key == Game->GetKeyForAction(EXiaomaBindAction::Overview))
-            {
-                if (Params.Event == IE_Pressed)
-                {
-                    Game->OverviewPressed();
-                    return true;
-                }
-                if (Params.Event == IE_Released)
-                {
-                    Game->OverviewReleased();
                     return true;
                 }
             }
@@ -108,7 +112,7 @@ void AXiaomaPlayerController::PlayerTick(float DeltaTime)
 {
     Super::PlayerTick(DeltaTime);
     AXiaomaGameMode* Game = Cast<AXiaomaGameMode>(UGameplayStatics::GetGameMode(this));
-    if (!Game || Game->GetScreen() != EXiaomaScreen::Playing)
+    if (!Game || Game->GetScreen() != EXiaomaScreen::Playing || Game->IsOverviewActive())
     {
         return;
     }
@@ -129,7 +133,7 @@ void AXiaomaPlayerController::PlayerTick(float DeltaTime)
 void AXiaomaPlayerController::OnLeftClick()
 {
     AXiaomaGameMode* Game = Cast<AXiaomaGameMode>(UGameplayStatics::GetGameMode(this));
-    if (!Game || !Game->GetBoard() || Game->GetScreen() != EXiaomaScreen::Playing || Game->IsSummonWheelOpen())
+    if (!Game || !Game->GetBoard() || Game->GetScreen() != EXiaomaScreen::Playing || Game->IsSummonWheelOpen() || Game->IsOverviewActive())
     {
         return;
     }

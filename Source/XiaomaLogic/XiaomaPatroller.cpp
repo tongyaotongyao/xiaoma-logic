@@ -2,9 +2,12 @@
 
 #include "XiaomaBoardActor.h"
 #include "XiaomaHerdsman.h"
+#include "XiaomaMaterials.h"
 
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -49,6 +52,12 @@ AXiaomaPatroller::AXiaomaPatroller()
     EarRightMesh = MakePart(TEXT("EarRight"));
     EyeLeftMesh = MakePart(TEXT("EyeLeft"));
     EyeRightMesh = MakePart(TEXT("EyeRight"));
+
+    ImpMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("ImpMesh"));
+    ImpMesh->SetupAttachment(SceneRoot);
+    ImpMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    ImpMesh->SetCastShadow(true);
+    ImpMesh->SetVisibility(false);
 }
 
 void AXiaomaPatroller::SetupPatroller(const FXiaomaPatrolDef& InDef, const AXiaomaBoardActor* InBoard,
@@ -80,9 +89,28 @@ FVector AXiaomaPatroller::CellLocation(FIntPoint Cell) const
 
 void AXiaomaPatroller::BuildVisuals()
 {
+    if (USkeletalMesh* ImpSK = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Quaternius/Monsters/Imp.Imp")))
+    {
+        if (ImpMesh)
+        {
+            ImpMesh->SetSkeletalMesh(ImpSK);
+            ImpMesh->SetRelativeLocation(FVector(0.f, 0.f, 8.f));
+            ImpMesh->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+            ImpMesh->SetRelativeScale3D(FVector(0.58f));
+            ImpMesh->SetVisibility(true);
+        }
+        for (UStaticMeshComponent* Part : {BodyMesh, HatMesh, EarLeftMesh, EarRightMesh, EyeLeftMesh, EyeRightMesh})
+        {
+            if (Part)
+            {
+                Part->SetVisibility(false);
+            }
+        }
+        return;
+    }
+
     UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-    UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
     if (!Sphere || !BaseMat)
     {
         return;

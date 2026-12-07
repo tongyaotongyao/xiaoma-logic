@@ -1,4 +1,6 @@
 #include "XiaomaBoardActor.h"
+#include "XiaomaFX.h"
+#include "XiaomaMaterials.h"
 #include "XiaomaPalette.h"
 
 #include "Components/SceneComponent.h"
@@ -13,6 +15,7 @@ constexpr float HopDuration = 0.38f;
 constexpr float TravelDuration = 0.38f;
 constexpr float RejectDuration = 0.45f;
 constexpr float FlashDuration = 0.28f;
+constexpr float TileBounceDuration = 0.24f;
 const TCHAR* PonyAssetPaths[6] = {
     TEXT("/Game/Ponies/Pony_Blue.Pony_Blue"),
     TEXT("/Game/Ponies/Pony_Brown.Pony_Brown"),
@@ -68,8 +71,7 @@ void AXiaomaBoardActor::BuildBoard(const FXiaomaLevel& Level)
     UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
     UStaticMesh* RoundedTile = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Board/Tile.Tile"));
     UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-    UMaterialInterface* BaseMaterial = LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    UMaterialInterface* BaseMaterial = XiaomaMaterials::LoadTileBase();
     if (!Cube || !Sphere || !BaseMaterial)
     {
         UE_LOG(LogTemp, Error, TEXT("Could not load engine basic meshes/material"));
@@ -83,8 +85,11 @@ void AXiaomaBoardActor::BuildBoard(const FXiaomaLevel& Level)
     {
         const int32 Row = Index / FXiaomaPuzzle::Size;
         const int32 Column = Index % FXiaomaPuzzle::Size;
+        // 极其轻微的随机 Z 高度差（±0.9 cm），打破机械平板感
+        const float JitterZ = FMath::Sin(Index * 1.73f + 0.5f) * 0.9f;
         const FVector Position((FXiaomaPuzzle::Size - 1 - Column) * 112.f,
-            (FXiaomaPuzzle::Size - 1 - Row) * 112.f, 0.f);
+            (FXiaomaPuzzle::Size - 1 - Row) * 112.f, JitterZ);
+        TileBaseZ.Add(JitterZ);
 
         UStaticMeshComponent* Tile = NewObject<UStaticMeshComponent>(this);
         Tile->SetStaticMesh(RoundedTile ? RoundedTile : Cube);
@@ -174,6 +179,8 @@ void AXiaomaBoardActor::BuildBoard(const FXiaomaLevel& Level)
     StandbyTargetVisible.Init(true, 6);
     StandbyRejectTime.Init(0.f, 6);
     StandbyHopTime.Init(0.f, 6);
+    TileBounceTime.Init(0.f, Tiles.Num());
+    SetActorTickEnabled(true);
 }
 
 void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uint8>& Cells)
@@ -208,7 +215,8 @@ void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uin
         TileMaterials[Index]->SetVectorParameterValue(TEXT("Color"), TileColor);
 
         const FVector BasePos = Tiles[Index]->GetRelativeLocation();
-        Tiles[Index]->SetRelativeLocation(FVector(BasePos.X, BasePos.Y, Index == HighlightedCell ? 5.f : 0.f));
+        const float RestZ = TileBaseZ.IsValidIndex(Index) ? TileBaseZ[Index] : 0.f;
+        Tiles[Index]->SetRelativeLocation(FVector(BasePos.X, BasePos.Y, RestZ + (Index == HighlightedCell ? 5.f : 0.f)));
 
         UStaticMesh* Character = LoadObject<UStaticMesh>(nullptr, PonyAssetPaths[Colour]);
         Ponies[Index]->SetStaticMesh(Character ? Character : FallbackPonyMesh.Get());
@@ -226,6 +234,8 @@ void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uin
         {
             HopTime[Index] = HopDuration;
             SetActorTickEnabled(true);
+            AXiaomaParticleBurst::SpawnPonySummonFX(GetWorld(),
+                GetActorLocation() + PonyRestPositions[Index], XiaomaPalette::Regions[Colour]);
         }
         else if (!bShowPony)
         {
@@ -282,7 +292,8 @@ void AXiaomaBoardActor::SetHighlightedCell(int32 Index)
     {
         if (!Tiles.IsValidIndex(Idx)) return;
         const FVector BasePos = Tiles[Idx]->GetRelativeLocation();
-        Tiles[Idx]->SetRelativeLocation(FVector(BasePos.X, BasePos.Y, Idx == HighlightedCell ? 5.f : 0.f));
+        const float RestZ = TileBaseZ.IsValidIndex(Idx) ? TileBaseZ[Idx] : 0.f;
+        Tiles[Idx]->SetRelativeLocation(FVector(BasePos.X, BasePos.Y, RestZ + (Idx == HighlightedCell ? 5.f : 0.f)));
         if (TileMaterials.IsValidIndex(Idx) && TileColours.IsValidIndex(Idx))
         {
             FLinearColor BaseCol = TileColours[Idx];
@@ -296,6 +307,10 @@ void AXiaomaBoardActor::SetHighlightedCell(int32 Index)
 
     UpdateSingleTile(OldIndex);
     UpdateSingleTile(HighlightedCell);
+    if (TileBounceTime.IsValidIndex(HighlightedCell))
+    {
+        TileBounceTime[HighlightedCell] = TileBounceDuration;
+    }
 }
 
 void AXiaomaBoardActor::RejectStandbyPony(int32 ColourIndex)
@@ -313,6 +328,8 @@ void AXiaomaBoardActor::PetPony(int32 ColourIndex)
     {
         StandbyHopTime[ColourIndex] = HopDuration;
         SetActorTickEnabled(true);
+        AXiaomaParticleBurst::SpawnHeartPetFX(GetWorld(),
+            GetActorLocation() + GetStandbyLocation(ColourIndex));
     }
     for (int32 Index = 0; Index < Ponies.Num(); ++Index)
     {
@@ -320,6 +337,8 @@ void AXiaomaBoardActor::PetPony(int32 ColourIndex)
         {
             HopTime[Index] = HopDuration;
             SetActorTickEnabled(true);
+            AXiaomaParticleBurst::SpawnHeartPetFX(GetWorld(),
+                GetActorLocation() + PonyRestPositions[Index]);
         }
     }
 }
@@ -389,7 +408,11 @@ void AXiaomaBoardActor::Tick(float DeltaSeconds)
             HopTime[Index] = FMath::Max(0.f, HopTime[Index] - DeltaSeconds);
             const float Phase = 1.f - FMath::Min(1.f, HopTime[Index] / HopDuration);
             Ponies[Index]->SetRelativeLocation(PonyRestPositions[Index]
-                + FVector(0.f, 0.f, 32.f * FMath::Sin(PI * Phase)));
+                + FVector(0.f, 0.f, 42.f * FMath::Sin(PI * Phase)));
+            // 落地瞬间挤压回弹 (Squash & Stretch)
+            const float Squash = (Phase > 0.72f) ? FMath::Sin(((Phase - 0.72f) / 0.28f) * PI) : 0.f;
+            const float BaseS = Ponies[Index]->GetStaticMesh() != FallbackPonyMesh.Get() ? 0.45f : 0.36f;
+            Ponies[Index]->SetRelativeScale3D(FVector(BaseS * (1.f + 0.24f * Squash), BaseS * (1.f + 0.24f * Squash), BaseS * (1.f - 0.24f * Squash)));
             bAnimating |= HopTime[Index] > 0.f;
         }
     }
@@ -446,7 +469,39 @@ void AXiaomaBoardActor::Tick(float DeltaSeconds)
         TileMaterials[FlashIndex]->SetVectorParameterValue(TEXT("Color"), Colour);
         bAnimating |= FlashRemaining > 0.f;
     }
-    SetActorTickEnabled(bAnimating);
+
+    // 格子踩踏短暂下陷再回弹
+    for (int32 Idx = 0; Idx < TileBounceTime.Num(); ++Idx)
+    {
+        if (TileBounceTime[Idx] > 0.f && Tiles.IsValidIndex(Idx))
+        {
+            TileBounceTime[Idx] = FMath::Max(0.f, TileBounceTime[Idx] - DeltaSeconds);
+            const float Phase = 1.f - TileBounceTime[Idx] / TileBounceDuration;
+            const float Dip = -4.5f * FMath::Sin(PI * Phase);
+            const float RestZ = TileBaseZ.IsValidIndex(Idx) ? TileBaseZ[Idx] : 0.f;
+            const FVector Cur = Tiles[Idx]->GetRelativeLocation();
+            Tiles[Idx]->SetRelativeLocation(FVector(Cur.X, Cur.Y, RestZ + (Idx == HighlightedCell ? 5.f : 0.f) + Dip));
+        }
+    }
+
+    // 待命区六色小马错开相位柔和呼吸起伏与轻微摇头
+    const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+    for (int32 Colour = 0; Colour < StandbyPonies.Num(); ++Colour)
+    {
+        if (StandbyPonies[Colour] && StandbyPonies[Colour]->IsVisible()
+            && StandbyTravelTime[Colour] <= 0.f && StandbyHopTime[Colour] <= 0.f)
+        {
+            const float Bob = 2.0f * FMath::Sin(Now * 2.4f + Colour * 1.15f);
+            StandbyPonies[Colour]->SetRelativeLocation(GetStandbyLocation(Colour) + FVector(0.f, 0.f, Bob));
+            if (StandbyRejectTime[Colour] <= 0.f)
+            {
+                const float HeadYaw = -90.f + 4.5f * FMath::Sin(Now * 1.6f + Colour * 1.3f);
+                StandbyPonies[Colour]->SetRelativeRotation(FRotator(0.f, HeadYaw, 0.f));
+            }
+        }
+    }
+
+    SetActorTickEnabled(true);
 }
 
 int32 AXiaomaBoardActor::FindCell(const UPrimitiveComponent* Component) const

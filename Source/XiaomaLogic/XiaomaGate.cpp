@@ -1,6 +1,7 @@
 #include "XiaomaGate.h"
 
 #include "XiaomaBoardActor.h"
+#include "XiaomaMaterials.h"
 #include "XiaomaPalette.h"
 
 #include "Components/SceneComponent.h"
@@ -58,8 +59,7 @@ UStaticMeshComponent* AXiaomaGate::AddPart(const TCHAR* BaseName, UStaticMesh* M
     Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Comp->SetCastShadow(false);
 
-    UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
     if (BaseMat)
     {
         UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(BaseMat, this);

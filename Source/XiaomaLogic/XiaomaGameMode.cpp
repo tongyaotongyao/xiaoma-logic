@@ -2,10 +2,12 @@
 
 #include "XiaomaBoardActor.h"
 #include "XiaomaBridge.h"
+#include "XiaomaFX.h"
 #include "XiaomaGate.h"
 #include "XiaomaHerdsman.h"
 #include "XiaomaHUDWidget.h"
 #include "XiaomaIceField.h"
+#include "XiaomaMeadowDresser.h"
 #include "XiaomaMechanism.h"
 #include "XiaomaPatroller.h"
 #include "XiaomaPickup.h"
@@ -16,7 +18,10 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/PostProcessVolume.h"
 #include "GameFramework/GameUserSettings.h"
 #include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
@@ -24,14 +29,58 @@
 #include "Misc/Paths.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "TimerManager.h"
+#include "UnrealClient.h"
 
 namespace
 {
 const FString SaveSlot = TEXT("XiaomaLogicProgress");
-const FVector TableCamera(280.f, -470.f, 1200.f);
-const FVector TableFocus(280.f, 280.f, 0.f);
+const FVector TableCamera(280.f, -545.f, 1295.f);
+const FVector TableFocus(280.f, 345.f, 0.f);
+const FVector OverviewCamPos(280.f, -1350.f, 1780.f);
+const FVector OverviewCamFocus(280.f, 640.f, 110.f);
 /** 走格子触发的存盘最小间隔：玩家连续跑动时最多每两秒写一次盘 */
 constexpr double RoundSaveIntervalSeconds = 2.0;
+
+/** 注入《史莱姆牧场》风格的明亮午后后处理与柔光远景雾 */
+void ApplyStylizedAtmosphere(UWorld* World)
+{
+    if (!World)
+    {
+        return;
+    }
+    if (APostProcessVolume* PPV = World->SpawnActor<APostProcessVolume>(FVector(280.f, 280.f, 200.f), FRotator::ZeroRotator))
+    {
+        PPV->bUnbound = true;
+        PPV->Settings.bOverride_BloomIntensity = true;
+        PPV->Settings.BloomIntensity = 0.35f;
+        PPV->Settings.bOverride_BloomThreshold = true;
+        PPV->Settings.BloomThreshold = 0.90f;
+        PPV->Settings.bOverride_ColorSaturation = true;
+        PPV->Settings.ColorSaturation = FVector4(1.08f, 1.08f, 1.08f, 1.0f);
+        PPV->Settings.bOverride_ColorContrast = true;
+        PPV->Settings.ColorContrast = FVector4(0.95f, 0.95f, 0.95f, 1.0f);
+        PPV->Settings.bOverride_ColorGainShadows = true;
+        PPV->Settings.ColorGainShadows = FVector4(1.06f, 1.08f, 1.10f, 1.0f);
+        PPV->Settings.bOverride_VignetteIntensity = true;
+        PPV->Settings.VignetteIntensity = 0.16f;
+        PPV->Settings.bOverride_DepthOfFieldFocalDistance = true;
+        PPV->Settings.DepthOfFieldFocalDistance = 1560.f;
+        PPV->Settings.bOverride_DepthOfFieldFstop = true;
+        PPV->Settings.DepthOfFieldFstop = 4.2f;
+        PPV->Settings.bOverride_AutoExposureMinBrightness = true;
+        PPV->Settings.AutoExposureMinBrightness = 0.95f;
+        PPV->Settings.bOverride_AutoExposureMaxBrightness = true;
+        PPV->Settings.AutoExposureMaxBrightness = 1.12f;
+    }
+    if (AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector(280.f, 280.f, 120.f), FRotator::ZeroRotator))
+    {
+        if (UExponentialHeightFogComponent* FogComp = Fog->GetComponent())
+        {
+            FogComp->SetFogDensity(0.0018f);
+            FogComp->SetFogInscatteringColor(FLinearColor(0.76f, 0.90f, 0.96f, 1.0f));
+        }
+    }
+}
 }
 
 AXiaomaGameMode::AXiaomaGameMode()
@@ -44,6 +93,11 @@ AXiaomaGameMode::AXiaomaGameMode()
 void AXiaomaGameMode::BeginPlay()
 {
     Super::BeginPlay();
+    ApplyStylizedAtmosphere(GetWorld());
+    if (GetWorld())
+    {
+        GetWorld()->SpawnActor<AXiaomaMeadowDresser>();
+    }
     FString LoadError;
     if (!FXiaomaPuzzle::LoadLevels(Levels, LoadError))
     {
@@ -84,6 +138,12 @@ void AXiaomaGameMode::BeginPlay()
     {
         BoardCamera->GetCameraComponent()->SetFieldOfView(55.f);
     }
+    OverviewCamera = GetWorld()->SpawnActor<ACameraActor>(OverviewCamPos,
+        (OverviewCamFocus - OverviewCamPos).Rotation());
+    if (OverviewCamera)
+    {
+        OverviewCamera->GetCameraComponent()->SetFieldOfView(62.f);
+    }
 
     Herdsman = GetWorld()->SpawnActor<AXiaomaHerdsman>(AXiaomaHerdsman::StaticClass());
     if (Herdsman)
@@ -118,7 +178,60 @@ void AXiaomaGameMode::BeginPlay()
             SummonWheel->OnClose.BindUObject(this, &AXiaomaGameMode::CloseSummonWheel);
         }
     }
-    SetScreen(EXiaomaScreen::Menu);
+    int32 AutoLevel = 0;
+    if (FParse::Value(FCommandLine::Get(), TEXT("AutoLevel="), AutoLevel)
+        && AutoLevel >= 1 && AutoLevel <= Levels.Num())
+    {
+        StartLevel(AutoLevel);
+        if (FParse::Param(FCommandLine::Get(), TEXT("Overview")) && Controller && OverviewCamera)
+        {
+            bOverviewToggleState = true;
+            if (Herdsman)
+            {
+                Herdsman->SetMovementEnabled(false);
+            }
+            Controller->SetViewTarget(OverviewCamera);
+        }
+        if (FParse::Param(FCommandLine::Get(), TEXT("DemoEffects")))
+        {
+            FTimerHandle DemoTimer;
+            GetWorldTimerManager().SetTimer(DemoTimer, [this]()
+            {
+                if (Board)
+                {
+                    Board->PetPony(1);
+                    Board->SetHighlightedCell(14);
+                    AXiaomaParticleBurst::SpawnPonySummonFX(GetWorld(), Board->GetCellWorldLocation(FIntPoint(2, 2)) + FVector(0.f, 0.f, 20.f), FLinearColor(0.95f, 0.55f, 0.72f));
+                    AXiaomaParticleBurst::SpawnChestSparkleFX(GetWorld(), Board->GetCellWorldLocation(FIntPoint(0, 0)) + FVector(0.f, 0.f, 20.f));
+                }
+                if (Herdsman)
+                {
+                    AXiaomaParticleBurst::SpawnFootstepDust(GetWorld(), Herdsman->GetActorLocation() - FVector(0.f, 0.f, 40.f));
+                }
+            }, 1.15f, false);
+        }
+        FString ShotOut;
+        if (FParse::Value(FCommandLine::Get(), TEXT("ShotOut="), ShotOut) && !ShotOut.IsEmpty())
+        {
+            float ShotDelay = 1.0f;
+            FParse::Value(FCommandLine::Get(), TEXT("ShotDelay="), ShotDelay);
+            ShotDelay = FMath::Clamp(ShotDelay, 0.3f, 5.0f);
+            FTimerHandle ShotTimer;
+            GetWorldTimerManager().SetTimer(ShotTimer, [ShotOut]()
+            {
+                FScreenshotRequest::RequestScreenshot(ShotOut, true, false);
+            }, ShotDelay, false);
+            FTimerHandle ExitTimer;
+            GetWorldTimerManager().SetTimer(ExitTimer, []()
+            {
+                FPlatformMisc::RequestExit(false);
+            }, ShotDelay + 1.0f, false);
+        }
+    }
+    else
+    {
+        SetScreen(EXiaomaScreen::Menu);
+    }
 }
 
 void AXiaomaGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -380,6 +493,7 @@ void AXiaomaGameMode::SetScreen(EXiaomaScreen NewScreen)
     }
     const bool bMenu = NewScreen == EXiaomaScreen::Menu;
     const bool bPlaying = NewScreen == EXiaomaScreen::Playing;
+    ResetOverviewCamera(!bPlaying);
 
     if (Herdsman)
     {
@@ -398,18 +512,11 @@ void AXiaomaGameMode::SetScreen(EXiaomaScreen NewScreen)
     }
 
     APlayerController* Controller = UGameplayStatics::GetPlayerController(this, 0);
-    if (Controller)
+    if (Controller && BoardCamera)
     {
-        if (bPlaying && Herdsman)
-        {
-            Controller->SetViewTargetWithBlend(Herdsman, 0.25f);
-        }
-        else if (BoardCamera)
-        {
-            const FVector Framing = bMenu ? FVector(235.f, 0.f, 0.f) : FVector::ZeroVector;
-            BoardCamera->SetActorLocationAndRotation(TableCamera + Framing, (TableFocus - TableCamera).Rotation());
-            Controller->SetViewTargetWithBlend(BoardCamera, 0.25f);
-        }
+        const FVector Framing = bMenu ? FVector(235.f, 0.f, 0.f) : FVector::ZeroVector;
+        BoardCamera->SetActorLocationAndRotation(TableCamera + Framing, (TableFocus - TableCamera).Rotation());
+        Controller->SetViewTargetWithBlend(BoardCamera, 0.25f);
     }
 
     if (Board && bMenu && !Levels.IsEmpty())
@@ -1147,6 +1254,10 @@ void AXiaomaGameMode::InteractPressed()
         }
     }
 
+    if (bOverviewToggleState || !SummonWheel || !Herdsman)
+    {
+        return;
+    }
     bWheelOpen = true;
     Herdsman->SetMovementEnabled(false);
     SummonWheel->OpenWheel(PlacedCellByRegion, Cells[Idx] == 2, Level->Regions[Idx]);
@@ -1258,29 +1369,56 @@ void AXiaomaGameMode::ToggleMarkAtCurrentCell()
     SaveProgress();
 }
 
+void AXiaomaGameMode::ResetOverviewCamera(bool bInstant)
+{
+    bOverviewToggleState = false;
+    if (Herdsman)
+    {
+        Herdsman->SetOverviewCamera(false);
+        Herdsman->SetMovementEnabled(Screen == EXiaomaScreen::Playing && !bWheelOpen);
+    }
+    if (APlayerController* Controller = UGameplayStatics::GetPlayerController(this, 0))
+    {
+        if (BoardCamera)
+        {
+            BoardCamera->SetActorLocationAndRotation(TableCamera, (TableFocus - TableCamera).Rotation());
+            Controller->SetViewTargetWithBlend(BoardCamera, bInstant ? 0.f : 0.30f);
+        }
+    }
+}
+
 void AXiaomaGameMode::OverviewPressed()
 {
-    if (!Herdsman || Screen != EXiaomaScreen::Playing)
+    if (Screen != EXiaomaScreen::Playing || bWheelOpen)
     {
         return;
     }
-    if (GetTabCameraMode() == EXiaomaTabCameraMode::Toggle)
+    const double Now = FPlatformTime::Seconds();
+    if (Now - LastOverviewToggleAt < 0.25)
     {
-        bOverviewToggleState = !bOverviewToggleState;
-        Herdsman->SetOverviewCamera(bOverviewToggleState);
+        return;
     }
-    else
+    LastOverviewToggleAt = Now;
+    bOverviewToggleState = !bOverviewToggleState;
+
+    if (Herdsman)
     {
-        Herdsman->SetOverviewCamera(true);
+        Herdsman->SetOverviewCamera(bOverviewToggleState);
+        Herdsman->SetMovementEnabled(!bOverviewToggleState);
+    }
+    if (APlayerController* Controller = UGameplayStatics::GetPlayerController(this, 0))
+    {
+        ACameraActor* TargetCam = bOverviewToggleState ? OverviewCamera.Get() : BoardCamera.Get();
+        if (TargetCam)
+        {
+            Controller->SetViewTargetWithBlend(TargetCam, 0.35f);
+        }
     }
 }
 
 void AXiaomaGameMode::OverviewReleased()
 {
-    if (Herdsman && Screen == EXiaomaScreen::Playing && GetTabCameraMode() == EXiaomaTabCameraMode::Hold)
-    {
-        Herdsman->SetOverviewCamera(false);
-    }
+    // 统一为纯 Toggle 模式，松开按键不再反向触发视角变化
 }
 
 void AXiaomaGameMode::PetPony(int32 ColourIndex)

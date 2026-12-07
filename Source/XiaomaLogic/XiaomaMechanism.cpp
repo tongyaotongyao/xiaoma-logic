@@ -1,8 +1,12 @@
 #include "XiaomaMechanism.h"
+#include "XiaomaMaterials.h"
 #include "XiaomaPalette.h"
 
+#include "Animation/AnimSequence.h"
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -46,8 +50,7 @@ UStaticMeshComponent* AddMeshPart(AActor* Owner, USceneComponent* Parent, const 
     Comp->SetRelativeLocation(Location);
     Comp->SetRelativeScale3D(Scale);
     Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
     if (BaseMat)
     {
         UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(BaseMat, Owner);
@@ -83,6 +86,11 @@ AXiaomaChest::AXiaomaChest()
     LidMesh->SetupAttachment(SceneRoot);
     LidMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+    ChestSkeletalMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("ChestSkeletalMesh"));
+    ChestSkeletalMesh->SetupAttachment(SceneRoot);
+    ChestSkeletalMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    ChestSkeletalMesh->SetVisibility(false);
+
     GemMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("GemMesh"));
     GemMesh->SetupAttachment(SceneRoot);
     GemMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -103,12 +111,26 @@ void AXiaomaChest::SetupChest(const FXiaomaChestDef& InDef, const FVector& World
     StageVisuals.SetNum(Def.Stages.Num());
     SetActorLocation(WorldLocation);
 
+    USkeletalMesh* ChestSK = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Quaternius/Props/Chest_Wood.Chest_Wood"));
     UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
     UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-    UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
 
-    if (Cube && Sphere && BaseMat)
+    bChestAnimInitialized = false;
+    bChestOpenedAnim = false;
+
+    if (ChestSK && ChestSkeletalMesh)
+    {
+        ChestSkeletalMesh->SetSkeletalMesh(ChestSK);
+        ChestSkeletalMesh->SetRelativeLocation(FVector(0.f, 0.f, 8.f));
+        ChestSkeletalMesh->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+        ChestSkeletalMesh->SetRelativeScale3D(FVector(0.58f));
+        ChestSkeletalMesh->SetCastShadow(true);
+        ChestSkeletalMesh->SetVisibility(true);
+        BaseMesh->SetVisibility(false);
+        LidMesh->SetVisibility(false);
+    }
+    else if (Cube && BaseMat)
     {
         BaseMesh->SetStaticMesh(Cube);
         BaseMesh->SetRelativeLocation(FVector(0.f, 0.f, 20.f));
@@ -118,10 +140,6 @@ void AXiaomaChest::SetupChest(const FXiaomaChestDef& InDef, const FVector& World
         LidMesh->SetRelativeLocation(FVector(0.f, 0.f, 35.f));
         LidMesh->SetRelativeScale3D(FVector(0.48f, 0.36f, 0.08f));
 
-        GemMesh->SetStaticMesh(Sphere);
-        GemMesh->SetRelativeLocation(FVector(0.f, 0.f, 48.f));
-        GemMesh->SetRelativeScale3D(FVector(0.16f));
-
         BaseMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
         BaseMaterial->SetVectorParameterValue(TEXT("Color"), FLinearColor(FColor(145, 92, 52)));
         BaseMesh->SetMaterial(0, BaseMaterial);
@@ -129,9 +147,16 @@ void AXiaomaChest::SetupChest(const FXiaomaChestDef& InDef, const FVector& World
         UMaterialInstanceDynamic* LidMat = UMaterialInstanceDynamic::Create(BaseMat, this);
         LidMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(FColor(219, 173, 74)));
         LidMesh->SetMaterial(0, LidMat);
+        BaseMesh->SetCastShadow(true);
+    }
+
+    if (Sphere && BaseMat)
+    {
+        GemMesh->SetStaticMesh(Sphere);
+        GemMesh->SetRelativeLocation(FVector(0.f, 0.f, ChestSK ? 56.f : 48.f));
+        GemMesh->SetRelativeScale3D(FVector(0.16f));
 
         GemMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
-        BaseMesh->SetCastShadow(true);
         GemMesh->SetMaterial(0, GemMaterial);
     }
 
@@ -484,12 +509,33 @@ void AXiaomaChest::BuildStageVisuals(int32 StageNum)
             return;
         }
         const FVector Offset = OffsetFromChest(Stage.SteleCell);
-        V.SteleBase = AddMeshPart(this, SceneRoot, TEXT("SteleBase"), Cube,
-            Offset + FVector(0.f, 0.f, 12.f), FVector(0.30f, 0.22f, 0.07f), FColor(146, 143, 136), nullptr);
-        V.SteleSlab = AddMeshPart(this, SceneRoot, TEXT("SteleSlab"), Cube,
-            Offset + FVector(0.f, 0.f, 44.f), FVector(0.17f, 0.09f, 0.40f), FColor(180, 177, 168), nullptr);
-        V.SteleGlyph = AddMeshPart(this, SceneRoot, TEXT("SteleGlyph"), Sphere,
-            Offset + FVector(0.f, 0.f, 74.f), FVector(0.09f, 0.09f, 0.13f), FColor(255, 214, 96), nullptr);
+        UStaticMesh* BookStandMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Quaternius/Props/BookStand.BookStand"));
+        if (BookStandMesh)
+        {
+            const FName UniqueName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), TEXT("SteleBookStand"));
+            UStaticMeshComponent* Stand = NewObject<UStaticMeshComponent>(this, UniqueName);
+            Stand->SetupAttachment(SceneRoot);
+            Stand->SetStaticMesh(BookStandMesh);
+            Stand->SetRelativeLocation(Offset + FVector(0.f, 0.f, 8.f));
+            Stand->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+            Stand->SetRelativeScale3D(FVector(0.62f));
+            Stand->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Stand->SetCastShadow(true);
+            Stand->RegisterComponent();
+            AddInstanceComponent(Stand);
+            V.SteleBase = Stand;
+            V.SteleGlyph = AddMeshPart(this, SceneRoot, TEXT("SteleGlyph"), Sphere,
+                Offset + FVector(0.f, 0.f, 98.f), FVector(0.10f), FColor(255, 214, 96), nullptr);
+        }
+        else
+        {
+            V.SteleBase = AddMeshPart(this, SceneRoot, TEXT("SteleBase"), Cube,
+                Offset + FVector(0.f, 0.f, 12.f), FVector(0.30f, 0.22f, 0.07f), FColor(146, 143, 136), nullptr);
+            V.SteleSlab = AddMeshPart(this, SceneRoot, TEXT("SteleSlab"), Cube,
+                Offset + FVector(0.f, 0.f, 44.f), FVector(0.17f, 0.09f, 0.40f), FColor(180, 177, 168), nullptr);
+            V.SteleGlyph = AddMeshPart(this, SceneRoot, TEXT("SteleGlyph"), Sphere,
+                Offset + FVector(0.f, 0.f, 74.f), FVector(0.09f, 0.09f, 0.13f), FColor(255, 214, 96), nullptr);
+        }
 
         // 埋藏点提示：读过石碑后才亮起，告诉玩家挖哪里
         UMaterialInstanceDynamic* MarkerMaterial = nullptr;
@@ -780,15 +826,32 @@ void AXiaomaChest::RefreshVisuals()
         }
         GemMaterial->SetVectorParameterValue(TEXT("Color"), GemColor);
     }
+    const bool bHasSkeletalChest = ChestSkeletalMesh && ChestSkeletalMesh->GetSkeletalMeshAsset() != nullptr;
+    if (ChestSkeletalMesh && bHasSkeletalChest)
+    {
+        ChestSkeletalMesh->SetVisibility(bShowChest);
+        if (!bChestAnimInitialized || bChestOpenedAnim != bAllStagesDone)
+        {
+            const TCHAR* AnimPath = bAllStagesDone
+                ? TEXT("/Game/Quaternius/Props/Chest_Open.Chest_Open")
+                : TEXT("/Game/Quaternius/Props/Chest_Closed.Chest_Closed");
+            if (UAnimSequence* Anim = LoadObject<UAnimSequence>(nullptr, AnimPath))
+            {
+                ChestSkeletalMesh->PlayAnimation(Anim, false);
+            }
+            bChestAnimInitialized = true;
+            bChestOpenedAnim = bAllStagesDone;
+        }
+    }
     if (BaseMesh)
     {
-        BaseMesh->SetVisibility(bShowChest);
+        BaseMesh->SetVisibility(bShowChest && !bHasSkeletalChest);
     }
     if (LidMesh)
     {
         LidMesh->SetRelativeLocation(bAllStagesDone ? FVector(0.f, 14.f, 42.f) : FVector(0.f, 0.f, 35.f));
         LidMesh->SetRelativeRotation(bAllStagesDone ? FRotator(0.f, 0.f, -40.f) : FRotator::ZeroRotator);
-        LidMesh->SetVisibility(bShowChest);
+        LidMesh->SetVisibility(bShowChest && !bHasSkeletalChest);
     }
     if (GemMesh)
     {
@@ -902,8 +965,7 @@ void AXiaomaObstacle::SetupObstacle(const FIntPoint& InCell, const FVector& Worl
 
     UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-    UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
     if (!Sphere || !Cylinder || !BaseMat)
     {
         return;
@@ -913,6 +975,28 @@ void AXiaomaObstacle::SetupObstacle(const FIntPoint& InCell, const FVector& Worl
     UMaterialInstanceDynamic* TrimMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
 
     const int32 Kind = ((Variant % 3) + 3) % 3;
+    const TCHAR* MeshPaths[3] = {
+        TEXT("/Game/Quaternius/Nature/Rock_Medium_1.Rock_Medium_1"),
+        TEXT("/Game/Quaternius/Props/Anvil_Log.Anvil_Log"),
+        TEXT("/Game/Quaternius/Nature/Bush_Common_Flowers.Bush_Common_Flowers")
+    };
+    const FVector MeshOffsets[3] = {
+        FVector(0.f, 0.f, 15.f),
+        FVector(0.f, 0.f, 8.f),
+        FVector(0.f, 0.f, 18.5f)
+    };
+    const float MeshScales[3] = { 0.26f, 0.78f, 0.45f };
+
+    if (UStaticMesh* StyledMesh = LoadObject<UStaticMesh>(nullptr, MeshPaths[Kind]))
+    {
+        MainMesh->SetStaticMesh(StyledMesh);
+        MainMesh->SetRelativeLocation(MeshOffsets[Kind]);
+        MainMesh->SetRelativeRotation(FRotator(0.f, (Variant * 67) % 360, 0.f));
+        MainMesh->SetRelativeScale3D(FVector(MeshScales[Kind]));
+        MainMesh->SetCastShadow(true);
+        TrimMesh->SetVisibility(false);
+        return;
+    }
     if (Kind == 0)
     {
         // 石头：一大一小两块，低矮有阴影
@@ -977,14 +1061,21 @@ void AXiaomaPushBox::SetupBox(const FIntPoint& InCell, const FVector& WorldLocat
     SnapToCell(InCell, WorldLocation);
 
     UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-    UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
     if (!Cube || !BaseMat)
     {
         return;
     }
 
-    // 边长 100 的立方体缩到 0.78 格宽、0.62 格高，底面正好贴在地板上
+    if (UStaticMesh* CrateMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Quaternius/Props/Crate_Wooden.Crate_Wooden")))
+    {
+        BodyMesh->SetStaticMesh(CrateMesh);
+        BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, 12.5f));
+        BodyMesh->SetRelativeScale3D(FVector(0.85f));
+        BodyMesh->SetCastShadow(true);
+        TopMesh->SetVisibility(false);
+        return;
+    }
     BodyMesh->SetStaticMesh(Cube);
     BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, 31.f));
     BodyMesh->SetRelativeScale3D(FVector(0.78f, 0.78f, 0.62f));

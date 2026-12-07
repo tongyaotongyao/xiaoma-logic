@@ -101,6 +101,8 @@ public:
     void CloseSummonWheel();
     void OverviewPressed();
     void OverviewReleased();
+    void ResetOverviewCamera(bool bInstant = false);
+    bool IsOverviewActive() const { return bOverviewToggleState; }
     void PetPony(int32 ColourIndex);
     bool IsSummonWheelOpen() const { return bWheelOpen; }
 
@@ -203,6 +205,7 @@ private:
     bool bHasClover = false;
     bool bWheelOpen = false;
     bool bOverviewToggleState = false;
+    double LastOverviewToggleAt = -10.0;
     EXiaomaBindAction PendingRebind = EXiaomaBindAction::None;
     double BoardInputReadyAt = 0.0;
     /** 自上次落盘以来走格子改动过状态，等待节流写盘 */
@@ -217,6 +220,9 @@ private:
 
     UPROPERTY()
     TObjectPtr<ACameraActor> BoardCamera;
+
+    UPROPERTY()
+    TObjectPtr<ACameraActor> OverviewCamera;
 
     UPROPERTY()
     TObjectPtr<AXiaomaHerdsman> Herdsman;

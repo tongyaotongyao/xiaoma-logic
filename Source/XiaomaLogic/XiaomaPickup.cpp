@@ -1,4 +1,5 @@
 #include "XiaomaPickup.h"
+#include "XiaomaMaterials.h"
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -31,8 +32,7 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
     UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-    UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
 
     if (!Sphere || !BaseMat)
     {
@@ -58,6 +58,15 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     }
     else if (Def.Type == EXiaomaItemType::Carrot)
     {
+        if (UStaticMesh* CarrotMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Quaternius/Props/Carrot.Carrot")))
+        {
+            BodyMesh->SetStaticMesh(CarrotMesh);
+            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, 30.f));
+            BodyMesh->SetRelativeRotation(FRotator(20.f, 0.f, 0.f));
+            BodyMesh->SetRelativeScale3D(FVector(1.35f));
+            AccentMesh->SetVisibility(false);
+            return;
+        }
         BodyMesh->SetStaticMesh(Cone ? Cone : Sphere);
         BodyMesh->SetRelativeScale3D(FVector(0.16f, 0.16f, 0.34f));
         BodyMesh->SetRelativeRotation(FRotator(180.f, 0.f, 0.f));
@@ -70,6 +79,14 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     }
     else if (Def.Type == EXiaomaItemType::Clover)
     {
+        if (UStaticMesh* CloverMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Quaternius/Nature/Clover_1.Clover_1")))
+        {
+            BodyMesh->SetStaticMesh(CloverMesh);
+            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, 12.f));
+            BodyMesh->SetRelativeScale3D(FVector(0.48f));
+            AccentMesh->SetVisibility(false);
+            return;
+        }
         BodyMesh->SetStaticMesh(Cylinder ? Cylinder : Sphere);
         BodyMesh->SetRelativeScale3D(FVector(0.28f, 0.28f, 0.08f));
         BodyMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(FColor(76, 198, 114)));

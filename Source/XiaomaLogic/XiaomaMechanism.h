@@ -189,6 +189,12 @@ private:
     TObjectPtr<UStaticMeshComponent> LidMesh;
 
     UPROPERTY()
+    TObjectPtr<USkeletalMeshComponent> ChestSkeletalMesh;
+
+    bool bChestAnimInitialized = false;
+    bool bChestOpenedAnim = false;
+
+    UPROPERTY()
     TObjectPtr<UStaticMeshComponent> GemMesh;
 
     UPROPERTY()

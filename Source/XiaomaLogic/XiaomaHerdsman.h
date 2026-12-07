@@ -106,6 +106,7 @@ private:
     float BaseMoveSpeed = 340.f;
     float BoostRemaining = 0.f;
     float WalkCycle = 0.f;
+    float DustAccum = 0.f;
     FXiaomaHerdsmanCellDelegate OnCellChanged;
     FXiaomaHerdsmanSlideDelegate OnSlideBegin;
     TFunction<bool(FIntPoint)> CellBlocked;

@@ -1,0 +1,513 @@
+#include "XiaomaMeadowDresser.h"
+#include "XiaomaMaterials.h"
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Math/RandomStream.h"
+
+AXiaomaMeadowDresser::AXiaomaMeadowDresser()
+{
+    PrimaryActorTick.bCanEverTick = true;
+    USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+    RootComponent = Root;
+}
+
+void AXiaomaMeadowDresser::BeginPlay()
+{
+    Super::BeginPlay();
+    PopulateMeadow();
+}
+
+void AXiaomaMeadowDresser::PopulateMeadow()
+{
+    auto CreateISMC = [this](const TCHAR* MeshPath, bool bCastShadow) -> UInstancedStaticMeshComponent*
+    {
+        UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, MeshPath);
+        if (!Mesh)
+        {
+            return nullptr;
+        }
+        UInstancedStaticMeshComponent* ISMC = NewObject<UInstancedStaticMeshComponent>(this);
+        ISMC->SetStaticMesh(Mesh);
+        ISMC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        ISMC->SetCastShadow(bCastShadow);
+        ISMC->SetupAttachment(RootComponent);
+        ISMC->RegisterComponent();
+        AddInstanceComponent(ISMC);
+        return ISMC;
+    };
+
+    // 全局统一吉卜力翠绿风格化植被：短草、拂风草、三叶草、蕨类、花簇、风格化灌木与真树木铺满整个全局背景
+    UInstancedStaticMeshComponent* QGrassShort = CreateISMC(TEXT("/Game/Quaternius/Nature/Grass_Common_Short.Grass_Common_Short"), false);
+    UInstancedStaticMeshComponent* QGrassWispy = CreateISMC(TEXT("/Game/Quaternius/Nature/Grass_Wispy_Short.Grass_Wispy_Short"), false);
+    UInstancedStaticMeshComponent* PHGrass = CreateISMC(TEXT("/Game/PolyHaven/grass_medium_02.grass_medium_02"), false);
+    UInstancedStaticMeshComponent* QFern = CreateISMC(TEXT("/Game/Quaternius/Nature/Fern_1.Fern_1"), false);
+    UInstancedStaticMeshComponent* Clover = CreateISMC(TEXT("/Game/Quaternius/Nature/Clover_1.Clover_1"), false);
+    UInstancedStaticMeshComponent* QBush = CreateISMC(TEXT("/Game/Quaternius/Nature/Bush_Common.Bush_Common"), true);
+    UInstancedStaticMeshComponent* QBushFlw = CreateISMC(TEXT("/Game/Quaternius/Nature/Bush_Common_Flowers.Bush_Common_Flowers"), true);
+
+    UInstancedStaticMeshComponent* QTree1 = CreateISMC(TEXT("/Game/Quaternius/Nature/CommonTree_1.CommonTree_1"), true);
+    UInstancedStaticMeshComponent* QTree2 = CreateISMC(TEXT("/Game/Quaternius/Nature/CommonTree_2.CommonTree_2"), true);
+    UInstancedStaticMeshComponent* QTree3 = CreateISMC(TEXT("/Game/Quaternius/Nature/CommonTree_3.CommonTree_3"), true);
+
+    // 已做 Color Dilation 去白边的野花簇
+    UInstancedStaticMeshComponent* FlowerA = CreateISMC(TEXT("/Game/Quaternius/Nature/Flower_3_Group.Flower_3_Group"), false);
+    UInstancedStaticMeshComponent* FlowerB = CreateISMC(TEXT("/Game/Quaternius/Nature/Flower_4_Group.Flower_4_Group"), false);
+
+    UInstancedStaticMeshComponent* PathRound = CreateISMC(TEXT("/Game/Quaternius/Nature/RockPath_Round_Small_1.RockPath_Round_Small_1"), false);
+    UInstancedStaticMeshComponent* PathSquare = CreateISMC(TEXT("/Game/Quaternius/Nature/RockPath_Square_Small_1.RockPath_Square_Small_1"), false);
+
+    UInstancedStaticMeshComponent* TreePool[] = { QTree1, QTree2, QTree3 };
+
+    constexpr float GroundZ = -45.0f;
+    FRandomStream Rng(20261207);
+
+    // 严格剔除遮罩：绝不允许任何植被长进棋盘、石板路、马厩木台、农舍、手推车或水井
+    auto IsExcluded = [](float X, float Y) -> bool
+    {
+        if (X >= -95.f && X <= 655.f && Y >= -95.f && Y <= 655.f)
+        {
+            return true;
+        }
+        if (X >= 120.f && X <= 440.f && Y >= 630.f && Y <= 725.f)
+        {
+            return true;
+        }
+        if (X >= -90.f && X <= 650.f && Y >= 715.f && Y <= 920.f)
+        {
+            return true;
+        }
+        if (X >= -155.f && X <= 815.f && Y >= 920.f && Y <= 1520.f)
+        {
+            return true;
+        }
+        // 左侧手推车 (-595, 165) 与右侧水井 (1140, 115) 周边净空，防止树枝穿入推车或水井
+        if (FVector2D::Distance(FVector2D(X, Y), FVector2D(-595.f, 165.f)) < 190.f)
+        {
+            return true;
+        }
+        if (FVector2D::Distance(FVector2D(X, Y), FVector2D(1140.f, 115.f)) < 180.f)
+        {
+            return true;
+        }
+        return false;
+    };
+
+    // =========================================================================
+    // 第一圈：贴边精修环（0 ~ 1.5m）—— 棋盘底座四边、马厩脚下点缀低矮草簇与三叶草
+    // =========================================================================
+    for (int32 Side = 0; Side < 4; ++Side)
+    {
+        for (int32 k = 0; k < 56; ++k)
+        {
+            float X = 0.f;
+            float Y = 0.f;
+            if (Side == 0)
+            {
+                X = Rng.FRandRange(-145.f, -97.f);
+                Y = Rng.FRandRange(-105.f, 675.f);
+            }
+            else if (Side == 1)
+            {
+                X = Rng.FRandRange(657.f, 705.f);
+                Y = Rng.FRandRange(-105.f, 675.f);
+            }
+            else if (Side == 2)
+            {
+                X = Rng.FRandRange(-115.f, 675.f);
+                Y = Rng.FRandRange(-145.f, -97.f);
+            }
+            else
+            {
+                const bool bLeft = (k % 2 == 0);
+                X = bLeft ? Rng.FRandRange(-165.f, -92.f) : Rng.FRandRange(652.f, 735.f);
+                Y = Rng.FRandRange(660.f, 920.f);
+            }
+            if (PHGrass)
+            {
+                const float S = Rng.FRandRange(0.0068f, 0.0102f);
+                PHGrass->AddInstance(FTransform(
+                    FRotator(Rng.FRandRange(-3.f, 3.f), Rng.FRandRange(0.f, 360.f), Rng.FRandRange(-3.f, 3.f)),
+                    FVector(X, Y, GroundZ - 1.f),
+                    FVector(S, S, S * Rng.FRandRange(0.70f, 0.98f))));
+            }
+            if (Clover && k % 3 == 0)
+            {
+                const float CS = Rng.FRandRange(0.42f, 0.65f);
+                Clover->AddInstance(FTransform(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), FVector(X, Y, GroundZ), FVector(CS)));
+            }
+        }
+    }
+
+    // =========================================================================
+    // 第二圈：庭院 + 全局背景铺满与棋盘周围同风格的茂盛植物（短草+拂风草+三叶草+蕨类+野花）
+    // =========================================================================
+    int32 YardGrassSpawned = 0;
+    for (int32 i = 0; i < 4000 && YardGrassSpawned < 2200; ++i)
+    {
+        const float X = Rng.FRandRange(-410.f, 970.f);
+        const float Y = Rng.FRandRange(-185.f, 925.f);
+        if (IsExcluded(X, Y) || !PHGrass)
+        {
+            continue;
+        }
+        const float XY = Rng.FRandRange(0.0072f, 0.0115f);
+        const float ZScale = Rng.FRandRange(0.0062f, 0.0098f);
+        PHGrass->AddInstance(FTransform(
+            FRotator(Rng.FRandRange(-4.f, 4.f), Rng.FRandRange(0.f, 360.f), Rng.FRandRange(-4.f, 4.f)),
+            FVector(X, Y, GroundZ - 1.f),
+            FVector(XY, XY, ZScale)));
+        ++YardGrassSpawned;
+    }
+
+    // 全局背景高密度铺满（图二/图三同款风格化植被铺满整个远景视野，彻底消除空旷绿地）
+    int32 OuterGrassSpawned = 0;
+    for (int32 i = 0; i < 5600 && OuterGrassSpawned < 3600; ++i)
+    {
+        const float X = Rng.FRandRange(-1900.f, 2450.f);
+        const float Y = Rng.FRandRange(-1250.f, 2450.f);
+        if (IsExcluded(X, Y))
+        {
+            continue;
+        }
+        if (X > -395.f && X < 955.f && Y > -170.f && Y < 925.f)
+        {
+            continue;
+        }
+        const int32 Kind = OuterGrassSpawned % 5;
+        if (Kind < 2 && QGrassShort)
+        {
+            const float GS = Rng.FRandRange(0.65f, 1.05f);
+            QGrassShort->AddInstance(FTransform(
+                FRotator(Rng.FRandRange(-4.f, 4.f), Rng.FRandRange(0.f, 360.f), Rng.FRandRange(-4.f, 4.f)),
+                FVector(X, Y, GroundZ),
+                FVector(GS, GS, GS * Rng.FRandRange(0.62f, 0.88f))));
+        }
+        else if (Kind == 2 && QGrassWispy)
+        {
+            const float WS = Rng.FRandRange(0.68f, 1.10f);
+            QGrassWispy->AddInstance(FTransform(
+                FRotator(Rng.FRandRange(-4.f, 4.f), Rng.FRandRange(0.f, 360.f), Rng.FRandRange(-4.f, 4.f)),
+                FVector(X, Y, GroundZ),
+                FVector(WS, WS, WS * Rng.FRandRange(0.65f, 0.90f))));
+        }
+        else if (Kind == 3 && Clover)
+        {
+            const float CS = Rng.FRandRange(0.60f, 0.95f);
+            Clover->AddInstance(FTransform(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), FVector(X, Y, GroundZ), FVector(CS)));
+        }
+        else if (QFern)
+        {
+            const float FS = Rng.FRandRange(0.55f, 0.90f);
+            QFern->AddInstance(FTransform(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), FVector(X, Y, GroundZ), FVector(FS)));
+        }
+        ++OuterGrassSpawned;
+    }
+
+    // 全局背景额外散布风格化野花与花灌木，与庭院边沿呼应
+    for (int32 bg = 0; bg < 180; ++bg)
+    {
+        const float X = Rng.FRandRange(-1800.f, 2350.f);
+        const float Y = Rng.FRandRange(-900.f, 2350.f);
+        if (IsExcluded(X, Y) || (X > -450.f && X < 1010.f && Y > -220.f && Y < 950.f))
+        {
+            continue;
+        }
+        if (bg % 3 == 0)
+        {
+            UInstancedStaticMeshComponent* Flw = (bg % 6 == 0) ? FlowerB : FlowerA;
+            if (Flw)
+            {
+                const float FS = Rng.FRandRange(0.50f, 0.82f);
+                Flw->AddInstance(FTransform(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), FVector(X, Y, GroundZ), FVector(FS)));
+            }
+        }
+        else if (QBush && QBushFlw)
+        {
+            UInstancedStaticMeshComponent* B = (bg % 2 == 0) ? QBushFlw : QBush;
+            const float BS = Rng.FRandRange(0.65f, 1.05f);
+            B->AddInstance(FTransform(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), FVector(X, Y, GroundZ), FVector(BS)));
+        }
+    }
+
+    // 野花、蕨类与三叶草集中点缀在木栅栏脚下（左右/转角/房前），丰富底层植物色彩
+    for (int32 f = 0; f < 96; ++f)
+    {
+        float X = 0.f;
+        float Y = 0.f;
+        const int32 Zone = f % 4;
+        if (Zone == 0)
+        {
+            X = Rng.FRandRange(-440.f, -325.f);
+            Y = Rng.FRandRange(-90.f, 640.f);
+        }
+        else if (Zone == 1)
+        {
+            X = Rng.FRandRange(885.f, 1005.f);
+            Y = Rng.FRandRange(-90.f, 640.f);
+        }
+        else if (Zone == 2)
+        {
+            const bool bLeft = ((f / 4) % 2 == 0);
+            X = bLeft ? Rng.FRandRange(-370.f, -110.f) : Rng.FRandRange(675.f, 935.f);
+            Y = Rng.FRandRange(610.f, 915.f);
+        }
+        else
+        {
+            const bool bLeft = ((f / 4) % 2 == 0);
+            X = bLeft ? Rng.FRandRange(-390.f, -35.f) : Rng.FRandRange(595.f, 955.f);
+            Y = Rng.FRandRange(-215.f, -120.f);
+        }
+        if (IsExcluded(X, Y))
+        {
+            continue;
+        }
+        UInstancedStaticMeshComponent* Flw = (f % 3 == 0) ? FlowerB : FlowerA;
+        if (Flw)
+        {
+            const float FS = Rng.FRandRange(0.42f, 0.68f);
+            Flw->AddInstance(FTransform(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), FVector(X, Y, GroundZ), FVector(FS)));
+        }
+        if (QFern && f % 2 == 0)
+        {
+            const float FrS = Rng.FRandRange(0.45f, 0.70f);
+            QFern->AddInstance(FTransform(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), FVector(X + 20.f, Y - 16.f, GroundZ), FVector(FrS)));
+        }
+        if (Clover && f % 2 == 1)
+        {
+            const float CS = Rng.FRandRange(0.45f, 0.72f);
+            Clover->AddInstance(FTransform(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), FVector(X - 18.f, Y + 14.f, GroundZ), FVector(CS)));
+        }
+    }
+
+    // =========================================================================
+    // 第三圈：栅栏之外的风格化真树木环绕框景（绝不侵入栅栏内、推车/水井或相机到棋盘视野）
+    // =========================================================================
+    for (int32 t = 0; t < 48; ++t)
+    {
+        const float Angle = (static_cast<float>(t) / 48.f) * 2.f * PI + Rng.FRandRange(-0.04f, 0.04f);
+        const float RadX = Rng.FRandRange(1320.f, 2080.f);
+        const float RadY = Rng.FRandRange(1260.f, 1980.f);
+        const float X = 280.f + RadX * FMath::Cos(Angle);
+        const float Y = 450.f + RadY * FMath::Sin(Angle);
+        if (IsExcluded(X, Y))
+        {
+            continue;
+        }
+        if (X > -620.f && X < 1180.f && Y > -480.f && Y < 1580.f)
+        {
+            continue;
+        }
+        if (Y < -250.f && X > -560.f && X < 1120.f)
+        {
+            continue;
+        }
+        UInstancedStaticMeshComponent* Tree = TreePool[t % 3];
+        if (Tree)
+        {
+            const float TS = Rng.FRandRange(0.82f, 1.15f);
+            Tree->AddInstance(FTransform(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), FVector(X, Y, GroundZ - 2.f), FVector(TS)));
+        }
+    }
+
+    // 马厩与棋盘之间的暖泥土踏脚石
+    struct FStoneSpot { float X; float Y; float Yaw; float Scale; bool bSquare; };
+    const FStoneSpot Stones[] = {
+        {170.f, 678.f, 15.f,  0.46f, false},
+        {235.f, 692.f, -22.f, 0.52f, true},
+        {295.f, 672.f, 40.f,  0.54f, false},
+        {355.f, 695.f, 12.f,  0.48f, true},
+        {410.f, 676.f, -35.f, 0.45f, false},
+    };
+    for (const FStoneSpot& St : Stones)
+    {
+        UInstancedStaticMeshComponent* Target = St.bSquare ? PathSquare : PathRound;
+        if (Target)
+        {
+            Target->AddInstance(FTransform(FRotator(0.f, St.Yaw, 0.f), FVector(St.X, St.Y, GroundZ + 2.f), FVector(St.Scale, St.Scale, St.Scale * 0.6f)));
+        }
+    }
+
+    auto RegisterWind = [this](UInstancedStaticMeshComponent* Comp, float AmpDeg)
+    {
+        if (!Comp || Comp->GetInstanceCount() == 0)
+        {
+            return;
+        }
+        FWindGroup Group;
+        Group.ISMC = Comp;
+        Group.AmplitudeDeg = AmpDeg;
+        const int32 Count = Comp->GetInstanceCount();
+        Group.BaseTransforms.SetNum(Count);
+        for (int32 i = 0; i < Count; ++i)
+        {
+            Comp->GetInstanceTransform(i, Group.BaseTransforms[i], false);
+        }
+        WindGroups.Add(MoveTemp(Group));
+    };
+
+    RegisterWind(PHGrass, 4.0f);
+    RegisterWind(QGrassShort, 3.8f);
+    RegisterWind(QGrassWispy, 4.2f);
+    RegisterWind(QFern, 3.0f);
+    RegisterWind(Clover, 3.0f);
+    RegisterWind(FlowerA, 3.5f);
+    RegisterWind(FlowerB, 3.5f);
+
+    // =========================================================================
+    // 环境氛围动效：48 颗飘浮暖金花粉光点 + 3 只外围盘旋小蝴蝶
+    // =========================================================================
+    UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+    UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+    UMaterialInterface* StylizedMat = XiaomaMaterials::LoadStylizedBase();
+
+    if (SphereMesh && StylizedMat)
+    {
+        PollenISMC = NewObject<UInstancedStaticMeshComponent>(this);
+        PollenISMC->SetStaticMesh(SphereMesh);
+        PollenISMC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        PollenISMC->SetCastShadow(false);
+        PollenISMC->SetupAttachment(RootComponent);
+        PollenISMC->RegisterComponent();
+        AddInstanceComponent(PollenISMC);
+
+        UMaterialInstanceDynamic* PollenMat = UMaterialInstanceDynamic::Create(StylizedMat, this);
+        PollenMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.90f, 0.45f));
+        PollenMat->SetScalarParameterValue(TEXT("RimStrength"), 0.95f);
+        PollenISMC->SetMaterial(0, PollenMat);
+
+        PollenBases.SetNum(48);
+        for (int32 p = 0; p < 48; ++p)
+        {
+            const float X = Rng.FRandRange(-260.f, 820.f);
+            const float Y = Rng.FRandRange(-160.f, 880.f);
+            const float Z = Rng.FRandRange(55.f, 225.f);
+            const float S = Rng.FRandRange(0.032f, 0.060f);
+            PollenBases[p] = FTransform(FRotator::ZeroRotator, FVector(X, Y, Z), FVector(S));
+            PollenISMC->AddInstance(PollenBases[p]);
+        }
+    }
+
+    if (CubeMesh && StylizedMat)
+    {
+        const FLinearColor WingColors[3] = {
+            FLinearColor(0.55f, 0.85f, 1.0f),
+            FLinearColor(1.0f, 0.65f, 0.82f),
+            FLinearColor(1.0f, 0.92f, 0.45f)
+        };
+        const FVector Centers[3] = {
+            FVector(-120.f, 260.f, 115.f),
+            FVector(690.f, 340.f, 125.f),
+            FVector(280.f, 675.f, 110.f)
+        };
+        for (int32 b = 0; b < 3; ++b)
+        {
+            FButterfly Bf;
+            Bf.Center = Centers[b];
+            Bf.RadiusX = 140.f + b * 25.f;
+            Bf.RadiusY = 180.f - b * 20.f;
+            Bf.BaseZ = Centers[b].Z;
+            Bf.Speed = 0.52f + b * 0.11f;
+            Bf.Phase = b * 2.1f;
+
+            UMaterialInstanceDynamic* WingMat = UMaterialInstanceDynamic::Create(StylizedMat, this);
+            WingMat->SetVectorParameterValue(TEXT("Color"), WingColors[b]);
+            WingMat->SetScalarParameterValue(TEXT("RimStrength"), 0.65f);
+
+            auto MakeWing = [&](const TCHAR* Name) -> UStaticMeshComponent*
+            {
+                UStaticMeshComponent* W = NewObject<UStaticMeshComponent>(this, Name);
+                W->SetStaticMesh(CubeMesh);
+                W->SetMaterial(0, WingMat);
+                W->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                W->SetCastShadow(false);
+                W->SetupAttachment(RootComponent);
+                W->RegisterComponent();
+                AddInstanceComponent(W);
+                return W;
+            };
+            Bf.LeftWing = MakeWing(*FString::Printf(TEXT("ButterflyL_%d"), b));
+            Bf.RightWing = MakeWing(*FString::Printf(TEXT("ButterflyR_%d"), b));
+            Butterflies.Add(Bf);
+        }
+    }
+}
+
+void AXiaomaMeadowDresser::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    WindAccum += DeltaSeconds;
+    if (WindAccum < 0.033f) // ~30Hz 波浪风动
+    {
+        return;
+    }
+    WindAccum = 0.f;
+    const float Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+
+    for (FWindGroup& Group : WindGroups)
+    {
+        if (!Group.ISMC)
+        {
+            continue;
+        }
+        const int32 Count = Group.BaseTransforms.Num();
+        TArray<FTransform> Updated;
+        Updated.SetNumUninitialized(Count);
+        for (int32 i = 0; i < Count; ++i)
+        {
+            const FTransform& Base = Group.BaseTransforms[i];
+            const FVector Loc = Base.GetLocation();
+            const float Phase = Time * 2.1f + (Loc.X + Loc.Y) * 0.014f;
+            const float SwayA = FMath::Sin(Phase) * Group.AmplitudeDeg;
+            const float SwayB = FMath::Cos(Phase * 0.77f) * (Group.AmplitudeDeg * 0.6f);
+            FRotator Rot = Base.Rotator();
+            Rot.Pitch += SwayA;
+            Rot.Roll += SwayB;
+            Updated[i] = FTransform(Rot, Loc, Base.GetScale3D());
+        }
+        Group.ISMC->BatchUpdateInstancesTransforms(0, Updated, false, true, false);
+    }
+
+    // 花粉光点缓慢漂浮
+    if (PollenISMC && PollenBases.Num() > 0)
+    {
+        TArray<FTransform> PUpdated;
+        PUpdated.SetNumUninitialized(PollenBases.Num());
+        for (int32 i = 0; i < PollenBases.Num(); ++i)
+        {
+            const FVector Base = PollenBases[i].GetLocation();
+            const float Ph = Time * 0.9f + i * 0.7f;
+            const FVector Pos = Base + FVector(FMath::Sin(Ph) * 18.f, FMath::Cos(Ph * 0.8f) * 18.f, FMath::Sin(Ph * 1.3f) * 14.f);
+            PUpdated[i] = FTransform(FRotator::ZeroRotator, Pos, PollenBases[i].GetScale3D());
+        }
+        PollenISMC->BatchUpdateInstancesTransforms(0, PUpdated, false, true, false);
+    }
+
+    // 蝴蝶沿椭圆/8字轨迹飞舞与高频扇翅
+    for (const FButterfly& Bf : Butterflies)
+    {
+        if (!Bf.LeftWing || !Bf.RightWing)
+        {
+            continue;
+        }
+        const float T = Time * Bf.Speed + Bf.Phase;
+        const FVector Pos(
+            Bf.Center.X + FMath::Sin(T) * Bf.RadiusX,
+            Bf.Center.Y + FMath::Sin(T * 2.f) * (Bf.RadiusY * 0.55f),
+            Bf.BaseZ + FMath::Sin(T * 3.1f) * 18.f);
+        const float VelX = FMath::Cos(T) * Bf.RadiusX * Bf.Speed;
+        const float VelY = FMath::Cos(T * 2.f) * Bf.RadiusY * 1.1f * Bf.Speed;
+        const float HeadingYaw = FMath::RadiansToDegrees(FMath::Atan2(VelY, VelX));
+        const float Flap = FMath::Sin(Time * 22.f + Bf.Phase) * 38.f;
+
+        const FRotator BodyRot(0.f, HeadingYaw, 0.f);
+        const FVector RightDir = BodyRot.RotateVector(FVector(0.f, 7.f, 0.f));
+        Bf.LeftWing->SetRelativeLocationAndRotation(Pos - RightDir, FRotator(0.f, HeadingYaw, Flap));
+        Bf.LeftWing->SetRelativeScale3D(FVector(0.14f, 0.11f, 0.015f));
+        Bf.RightWing->SetRelativeLocationAndRotation(Pos + RightDir, FRotator(0.f, HeadingYaw, -Flap));
+        Bf.RightWing->SetRelativeScale3D(FVector(0.14f, 0.11f, 0.015f));
+    }
+}

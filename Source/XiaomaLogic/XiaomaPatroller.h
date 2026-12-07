@@ -94,5 +94,8 @@ private:
     TObjectPtr<UStaticMeshComponent> EyeRightMesh;
 
     UPROPERTY()
+    TObjectPtr<USkeletalMeshComponent> ImpMesh;
+
+    UPROPERTY()
     TObjectPtr<UMaterialInstanceDynamic> BodyMaterial;
 };

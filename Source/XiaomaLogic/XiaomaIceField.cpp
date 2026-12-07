@@ -1,5 +1,6 @@
 #include "XiaomaIceField.h"
 #include "XiaomaBoardActor.h"
+#include "XiaomaMaterials.h"
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -41,8 +42,7 @@ UStaticMeshComponent* AXiaomaIceField::AddPart(const TCHAR* BaseName, UStaticMes
     Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Comp->SetCastShadow(false);
 
-    UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
     if (BaseMat)
     {
         UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(BaseMat, this);

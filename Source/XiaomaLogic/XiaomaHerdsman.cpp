@@ -1,4 +1,6 @@
 #include "XiaomaHerdsman.h"
+#include "XiaomaFX.h"
+#include "XiaomaMaterials.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -72,8 +74,7 @@ void AXiaomaHerdsman::BuildVisuals()
     UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
     UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-    UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
     if (!Sphere || !Cone || !Cylinder || !BaseMat)
     {
         return;
@@ -333,11 +334,21 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
         if (bMoved)
         {
             WalkCycle += DeltaSeconds * (BoostRemaining > 0.f ? 15.f : 11.f);
+            DustAccum += DeltaSeconds;
+            if (!bSliding && DustAccum >= 0.22f)
+            {
+                DustAccum = 0.f;
+                AXiaomaParticleBurst::SpawnFootstepDust(GetWorld(), Next - FVector(0.f, 0.f, 40.f));
+            }
             if (VisualRoot)
             {
                 // 滑行时几乎不颠：脚下是冰，跳着滑反而看着别扭
-                const float Hop = FMath::Abs(FMath::Sin(WalkCycle)) * (bSliding ? 2.f : 7.f);
+                const float Hop = FMath::Abs(FMath::Sin(WalkCycle)) * (bSliding ? 2.f : 8.5f);
+                const float TiltRoll = bSliding ? 0.f : FMath::Sin(WalkCycle) * 5.5f;
+                const float LeanPitch = bSliding ? 0.f : -6.0f;
                 VisualRoot->SetRelativeLocation(FVector(0.f, 0.f, -44.f + Hop));
+                VisualRoot->SetRelativeRotation(FRotator(LeanPitch, 0.f, TiltRoll));
+                VisualRoot->SetRelativeScale3D(FVector(1.f));
             }
             UpdateCurrentCell();
 
@@ -357,15 +368,20 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
         }
         else if (VisualRoot)
         {
-            // 顶住了障碍：停下脚步，别原地空踩
+            // 顶住了障碍：停下脚步，轻微呼吸
             const FVector Cur = VisualRoot->GetRelativeLocation();
             VisualRoot->SetRelativeLocation(FMath::VInterpTo(Cur, FVector(0.f, 0.f, -44.f), DeltaSeconds, 12.f));
+            VisualRoot->SetRelativeRotation(FMath::RInterpTo(VisualRoot->GetRelativeRotation(), FRotator::ZeroRotator, DeltaSeconds, 12.f));
         }
     }
     else if (VisualRoot)
     {
         const FVector Cur = VisualRoot->GetRelativeLocation();
         VisualRoot->SetRelativeLocation(FMath::VInterpTo(Cur, FVector(0.f, 0.f, -44.f), DeltaSeconds, 12.f));
+        VisualRoot->SetRelativeRotation(FMath::RInterpTo(VisualRoot->GetRelativeRotation(), FRotator::ZeroRotator, DeltaSeconds, 12.f));
+        const float IdleTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+        const float Breath = 1.f + 0.028f * FMath::Sin(IdleTime * 3.0f);
+        VisualRoot->SetRelativeScale3D(FVector(1.f, 1.f, Breath));
     }
 
     UpdateCamera(DeltaSeconds);

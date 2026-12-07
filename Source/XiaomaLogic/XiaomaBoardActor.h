@@ -83,6 +83,8 @@ private:
     TArray<bool> StandbyTargetVisible;
     TArray<float> StandbyRejectTime;
     TArray<float> StandbyHopTime;
+    TArray<float> TileBaseZ;
+    TArray<float> TileBounceTime;
 
     int32 HighlightedCell = INDEX_NONE;
     int32 FlashIndex = INDEX_NONE;

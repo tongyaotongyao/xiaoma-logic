@@ -1,4 +1,5 @@
 #include "XiaomaBridge.h"
+#include "XiaomaMaterials.h"
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -60,8 +61,7 @@ void AXiaomaBridge::AddPart(const TCHAR* BaseName, UStaticMeshComponent*& OutCom
     OutComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     OutComp->SetCastShadow(bCastShadow);
 
-    UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
     if (BaseMat)
     {
         UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(BaseMat, this);
@@ -107,8 +107,7 @@ void AXiaomaBridge::SetupBridge(const FIntPoint& InCell, const FVector& WorldLoc
         Plank->SetRelativeLocation(Location);
         Plank->SetRelativeScale3D(Scale);
 
-        UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr,
-            TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+        UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
         if (BaseMat)
         {
             UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(BaseMat, this);
@@ -128,8 +127,7 @@ void AXiaomaBridge::SetupBridge(const FIntPoint& InCell, const FVector& WorldLoc
         PitMeshes[1]->SetRelativeLocation(FVector(0.f, 0.f, PitZ + 0.8f));
         PitMeshes[1]->SetRelativeScale3D(FVector(0.78f, 0.78f, 0.012f));
 
-        UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr,
-            TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+        UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
         if (BaseMat)
         {
             UMaterialInstanceDynamic* OuterMat = UMaterialInstanceDynamic::Create(BaseMat, this);

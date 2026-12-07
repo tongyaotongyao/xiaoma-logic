@@ -285,9 +285,9 @@ void UXiaomaHUDWidget::BuildGameHUD(UCanvasPanel* Root)
     AddText(Legend, FString::Printf(TEXT("WASD 移动 · %s 召唤/开箱\n%s 标记 · %s 全局视角\n左键轻抚小马"),
         *KInteract, *KMark, *KOverview), 14, Muted);
 
-    UVerticalBox* Status = MakePanel(Root, FVector2D(0.f, -18.f), FVector2D(480.f, 64.f),
+    UVerticalBox* Status = MakePanel(Root, FVector2D(0.f, -14.f), FVector2D(690.f, 74.f),
         FVector2D(0.5f, 1.f), FVector2D(0.5f, 1.f));
-    AddText(Status, Game->GetStatusMessage(), 16, Green)->SetJustification(ETextJustify::Center);
+    AddText(Status, Game->GetStatusMessage(), 15, Green)->SetJustification(ETextJustify::Center);
 }
 
 void UXiaomaHUDWidget::BuildOverlay(UCanvasPanel* Root,
