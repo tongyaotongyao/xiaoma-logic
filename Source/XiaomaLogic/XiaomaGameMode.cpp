@@ -245,6 +245,10 @@ void AXiaomaGameMode::BeginPlay()
             {
                 Board->Celebrate();
             }
+            if (Herdsman)
+            {
+                Herdsman->PlayCelebrateAnim();
+            }
             AXiaomaParticleBurst::SpawnConfettiCelebration(GetWorld(), FVector(280.f, 280.f, 85.f));
         }
         else if (AutoScreen.Equals(TEXT("Settings"), ESearchCase::IgnoreCase))
@@ -784,7 +788,6 @@ void AXiaomaGameMode::CycleTabCameraMode()
     {
         Progress->TabCameraMode = (Progress->TabCameraMode + 1) % 2;
         bOverviewToggleState = false;
-        if (Herdsman) Herdsman->SetOverviewCamera(false);
         SaveProgress();
         if (GameWidget) GameWidget->Refresh();
     }
@@ -1213,7 +1216,7 @@ void AXiaomaGameMode::StartLevel(int32 LevelNumber)
     bHasClover = false;
     bOverviewToggleState = false;
     bRoundDirty = false;
-    if (Herdsman) Herdsman->SetOverviewCamera(false);
+    if (Herdsman) Herdsman->ClearCelebrateAnim();
 
     if (bResume)
     {
@@ -1683,6 +1686,7 @@ void AXiaomaGameMode::OnWheelSelectColour(int32 ColourIndex)
 
     PushUndoSnapshot();
     Cells[Idx] = 2;
+    if (Herdsman) Herdsman->PlayInteractAnim();
     PlayFeedback(TEXT("Place"));
     StatusMessage = TEXT("已召唤小马入驻当前格");
     NotifyMechanismsBoardChanged();
@@ -1735,7 +1739,6 @@ void AXiaomaGameMode::ResetOverviewCamera(bool bInstant)
     bOverviewToggleState = false;
     if (Herdsman)
     {
-        Herdsman->SetOverviewCamera(false);
         Herdsman->SetMovementEnabled(Screen == EXiaomaScreen::Playing && !bWheelOpen);
     }
     if (APlayerController* Controller = UGameplayStatics::GetPlayerController(this, 0))
@@ -1764,7 +1767,6 @@ void AXiaomaGameMode::OverviewPressed()
 
     if (Herdsman)
     {
-        Herdsman->SetOverviewCamera(bOverviewToggleState);
         Herdsman->SetMovementEnabled(!bOverviewToggleState);
     }
     if (APlayerController* Controller = UGameplayStatics::GetPlayerController(this, 0))
@@ -1791,6 +1793,10 @@ void AXiaomaGameMode::PetPony(int32 ColourIndex)
     if (Board)
     {
         Board->PetPony(ColourIndex);
+    }
+    if (Herdsman)
+    {
+        Herdsman->PlayInteractAnim();
     }
     PlaySFX(TEXT("SFX_PetPony"), true);
     const int32 Bit = (1 << ColourIndex);
@@ -1859,6 +1865,10 @@ void AXiaomaGameMode::GrantItemReward(EXiaomaItemType ItemType, const TCHAR* Sou
 void AXiaomaGameMode::OnChestOpened(EXiaomaItemType Reward, FIntPoint Cell, FString& OutMessage)
 {
     PushUndoSnapshot();
+    if (Herdsman)
+    {
+        Herdsman->PlayInteractAnim();
+    }
     PlaySFX(TEXT("SFX_OpenChest"), false);
     GrantItemReward(Reward, TEXT("开启宝箱"));
 }
@@ -1893,6 +1903,7 @@ void AXiaomaGameMode::OnPatrollerHitHerdsman(AXiaomaPatroller* Patroller)
     }
     // 先弹回起点再扣命：LoseLife 会立即落盘，存档里记的应该是弹回之后的位置
     Herdsman->TeleportToCell(Level->Adventure.StartCell);
+    Herdsman->PlayHitAnim();
     // 传送不走"进入新格"，桥要是不跟着复位，下一步会误判"人刚离开桥"而把桥塌掉
     SyncBridgeOccupancy();
     // 被弹回起点本身就是惩罚，之前那几步不该还能按 Z 撤回来（四叶草抵挡时也一样）
@@ -2193,6 +2204,10 @@ void AXiaomaGameMode::SubmitAnswer()
         {
             Board->Celebrate();
         }
+        if (Herdsman)
+        {
+            Herdsman->PlayCelebrateAnim();
+        }
         AXiaomaParticleBurst::SpawnConfettiCelebration(GetWorld(), FVector(280.f, 280.f, 85.f));
         FString ShotOutSlowMo;
         const bool bHasShotOutSlowMo = FParse::Value(FCommandLine::Get(), TEXT("ShotOut="), ShotOutSlowMo) && !ShotOutSlowMo.IsEmpty();
@@ -2209,6 +2224,10 @@ void AXiaomaGameMode::SubmitAnswer()
 void AXiaomaGameMode::RestartLevel()
 {
     RestoreTimeDilation();
+    if (Herdsman)
+    {
+        Herdsman->ClearCelebrateAnim();
+    }
     const FXiaomaLevel* Level = GetCurrentLevel();
     if (!Level)
     {
@@ -2224,7 +2243,6 @@ void AXiaomaGameMode::RestartLevel()
     PettedMask = 0;
     bHasClover = false;
     bOverviewToggleState = false;
-    if (Herdsman) Herdsman->SetOverviewCamera(false);
     ResetBoard();
     SpawnAdventureActors();
     if (Herdsman)

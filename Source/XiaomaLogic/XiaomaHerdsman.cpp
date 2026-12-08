@@ -2,12 +2,13 @@
 #include "XiaomaFX.h"
 #include "XiaomaMaterials.h"
 
-#include "Camera/CameraComponent.h"
+#include "Animation/AnimSequence.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "GameFramework/SpringArmComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
@@ -53,28 +54,105 @@ AXiaomaHerdsman::AXiaomaHerdsman()
     VisualRoot->SetupAttachment(RootComponent);
     VisualRoot->SetRelativeLocation(FVector(0.f, 0.f, -44.f));
 
-    CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
-    CameraBoom->SetupAttachment(RootComponent);
-    CameraBoom->SetUsingAbsoluteRotation(true);
-    CameraBoom->SetRelativeRotation(FRotator(-56.f, 90.f, 0.f));
-    CameraBoom->TargetArmLength = 760.f;
-    CameraBoom->bDoCollisionTest = false;
-    CameraBoom->bEnableCameraLag = true;
-    CameraBoom->CameraLagSpeed = 10.f;
-
-    FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
-    FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
-    FollowCamera->SetFieldOfView(54.f);
+    HerdsmanMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("HerdsmanMesh"));
+    HerdsmanMesh->SetupAttachment(VisualRoot);
+    HerdsmanMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    HerdsmanMesh->SetCastShadow(true);
 
     BuildVisuals();
 }
 
 void AXiaomaHerdsman::BuildVisuals()
 {
-    UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
     UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
     UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
+
+    USkeletalMesh* RangerSK = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Ranger1.Ranger1"));
+    if (RangerSK && HerdsmanMesh)
+    {
+        HerdsmanMesh->SetSkeletalMesh(RangerSK);
+        HerdsmanMesh->SetRelativeLocation(FVector::ZeroVector);
+
+        float YawFix = -90.f;
+        const FReferenceSkeleton& RefSkel = RangerSK->GetRefSkeleton();
+        auto GetCompLoc = [&RefSkel](const FName& BoneName, FVector& OutLoc) -> bool
+        {
+            int32 Idx = RefSkel.FindBoneIndex(BoneName);
+            if (Idx == INDEX_NONE) return false;
+            FTransform Acc = FTransform::Identity;
+            while (Idx != INDEX_NONE)
+            {
+                Acc = Acc * RefSkel.GetRefBonePose()[Idx];
+                Idx = RefSkel.GetParentIndex(Idx);
+            }
+            OutLoc = Acc.GetLocation();
+            return true;
+        };
+        FVector FootLoc = FVector::ZeroVector;
+        FVector ToesLoc = FVector::ZeroVector;
+        if (GetCompLoc(TEXT("foot.l"), FootLoc) && GetCompLoc(TEXT("toes.l"), ToesLoc))
+        {
+            FVector Dir = ToesLoc - FootLoc;
+            Dir.Z = 0.f;
+            if (!Dir.IsNearlyZero())
+            {
+                const float MeshForwardYaw = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
+                YawFix = -MeshForwardYaw;
+                UE_LOG(LogTemp, Display, TEXT("HERDSMAN_FORWARD_CHECK: foot=(%.2f,%.2f) toes=(%.2f,%.2f) MeshForwardYaw=%.1f YawFix=%.1f"),
+                    FootLoc.X, FootLoc.Y, ToesLoc.X, ToesLoc.Y, MeshForwardYaw, YawFix);
+            }
+        }
+
+        HerdsmanMesh->SetRelativeRotation(FRotator(0.f, YawFix, 0.f));
+        HerdsmanMesh->SetRelativeScale3D(FVector(0.38f));
+        HerdsmanMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+
+        IdleAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Idle.Idle"));
+        WalkAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Walking_A.Walking_A"));
+        RunAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Running_A.Running_A"));
+        SlideAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Jump_Idle.Jump_Idle"));
+        InteractAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Interact.Interact"));
+        HitAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Hit_A.Hit_A"));
+        CelebrateAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Cheer.Cheer"));
+
+        const FBoxSphereBounds Bounds = RangerSK->GetBounds();
+        UE_LOG(LogTemp, Display, TEXT("HERDSMAN_ASSET_CHECK: Mesh=%s OriginZ=%.2f Extent=(%.2f,%.2f,%.2f) Idle=%.2f Walk=%.2f Run=%.2f Slide=%.2f Interact=%.2f Hit=%.2f Cheer=%.2f"),
+            *RangerSK->GetName(), Bounds.Origin.Z, Bounds.BoxExtent.X, Bounds.BoxExtent.Y, Bounds.BoxExtent.Z,
+            IdleAnim ? IdleAnim->GetPlayLength() : -1.f,
+            WalkAnim ? WalkAnim->GetPlayLength() : -1.f,
+            RunAnim ? RunAnim->GetPlayLength() : -1.f,
+            SlideAnim ? SlideAnim->GetPlayLength() : -1.f,
+            InteractAnim ? InteractAnim->GetPlayLength() : -1.f,
+            HitAnim ? HitAnim->GetPlayLength() : -1.f,
+            CelebrateAnim ? CelebrateAnim->GetPlayLength() : -1.f);
+
+        // 在 head 插槽挂载风格化草帽
+        if (Cone && Cylinder && BaseMat)
+        {
+            auto AddHatPart = [&](const TCHAR* Name, UStaticMesh* InMesh, const FVector& Loc,
+                const FVector& Scale, const FColor& Colour)
+            {
+                UStaticMeshComponent* Comp = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+                Comp->SetupAttachment(HerdsmanMesh, TEXT("head"));
+                Comp->SetStaticMesh(InMesh);
+                Comp->SetRelativeLocation(Loc);
+                Comp->SetRelativeScale3D(Scale);
+                Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(BaseMat, this);
+                Mat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Colour));
+                Comp->SetMaterial(0, Mat);
+            };
+            AddHatPart(TEXT("HatBrim"), Cylinder, FVector(0.f, 0.f, 44.f), FVector(1.05f, 1.05f, 0.06f), FColor(225, 178, 92));
+            AddHatPart(TEXT("HatBand"), Cylinder, FVector(0.f, 0.f, 50.f), FVector(0.62f, 0.62f, 0.08f), FColor(168, 86, 48));
+            AddHatPart(TEXT("HatTop"), Cone, FVector(0.f, 0.f, 67.f), FVector(0.60f, 0.60f, 0.42f), FColor(208, 156, 78));
+        }
+
+        UpdateAnimationState(false);
+        return;
+    }
+
+    UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     if (!Sphere || !Cone || !Cylinder || !BaseMat)
     {
         return;
@@ -95,13 +173,10 @@ void AXiaomaHerdsman::BuildVisuals()
         return Comp;
     };
 
-    // 小精灵身体、头部、草帽和两侧小脚
     AddPart(TEXT("Body"), Cone, FVector(0.f, 0.f, 24.f), FVector(0.32f, 0.32f, 0.42f), FColor(88, 174, 146));
     AddPart(TEXT("Head"), Sphere, FVector(0.f, 0.f, 52.f), FVector(0.28f, 0.28f, 0.28f), FColor(255, 229, 204));
     AddPart(TEXT("HatBrim"), Cylinder, FVector(0.f, 0.f, 62.f), FVector(0.42f, 0.42f, 0.03f), FColor(219, 173, 98));
     AddPart(TEXT("HatTop"), Cone, FVector(0.f, 0.f, 75.f), FVector(0.24f, 0.24f, 0.26f), FColor(186, 134, 68));
-    AddPart(TEXT("EyeL"), Sphere, FVector(11.f, -5.f, 53.f), FVector(0.045f), FColor(40, 36, 34));
-    AddPart(TEXT("EyeR"), Sphere, FVector(11.f, 5.f, 53.f), FVector(0.045f), FColor(40, 36, 34));
 }
 
 FVector AXiaomaHerdsman::CellToWorld(FIntPoint Cell)
@@ -125,7 +200,12 @@ bool AXiaomaHerdsman::CanEnterOrPush(const FVector& TargetLocation, FIntPoint St
     {
         return false;
     }
-    return CellPush.Execute(WorldToRawCell(TargetLocation), StepDelta);
+    const bool bPushed = CellPush.Execute(WorldToRawCell(TargetLocation), StepDelta);
+    if (bPushed)
+    {
+        PlayInteractAnim();
+    }
+    return bPushed;
 }
 
 FIntPoint AXiaomaHerdsman::WorldToRawCell(const FVector& Location)
@@ -147,9 +227,104 @@ void AXiaomaHerdsman::TeleportToCell(FIntPoint Cell)
     SlideDir = FVector2D::ZeroVector;
 }
 
-void AXiaomaHerdsman::SetOverviewCamera(bool bEnable)
+void AXiaomaHerdsman::PlayInteractAnim()
 {
-    bOverviewCamera = bEnable;
+    InteractAnimRemaining = 0.55f;
+}
+
+void AXiaomaHerdsman::PlayHitAnim()
+{
+    HitAnimRemaining = 0.65f;
+    AXiaomaParticleBurst::SpawnBurst(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 48.f),
+        FLinearColor(1.0f, 0.78f, 0.22f), 14, 0.11f, 160.f, 180.f, 400.f, 0.55f);
+}
+
+void AXiaomaHerdsman::PlayCelebrateAnim()
+{
+    bCelebrating = true;
+    AnimState = EHerdsmanAnimState::None;
+    UpdateAnimationState(false);
+}
+
+void AXiaomaHerdsman::ClearCelebrateAnim()
+{
+    bCelebrating = false;
+    InteractAnimRemaining = 0.f;
+    HitAnimRemaining = 0.f;
+    AnimState = EHerdsmanAnimState::None;
+    UpdateAnimationState(false);
+}
+
+void AXiaomaHerdsman::UpdateAnimationState(bool bMoved)
+{
+    if (!HerdsmanMesh || !HerdsmanMesh->GetSkeletalMeshAsset())
+    {
+        return;
+    }
+    EHerdsmanAnimState Desired = EHerdsmanAnimState::Idle;
+    if (bCelebrating && CelebrateAnim)
+    {
+        Desired = EHerdsmanAnimState::Celebrate;
+    }
+    else if (HitAnimRemaining > 0.f && HitAnim)
+    {
+        Desired = EHerdsmanAnimState::Hit;
+    }
+    else if (InteractAnimRemaining > 0.f && InteractAnim)
+    {
+        Desired = EHerdsmanAnimState::Interact;
+    }
+    else if (bSliding && SlideAnim)
+    {
+        Desired = EHerdsmanAnimState::Slide;
+    }
+    else if (bMoved)
+    {
+        Desired = (BoostRemaining > 0.f && RunAnim) ? EHerdsmanAnimState::Run : EHerdsmanAnimState::Walk;
+    }
+
+    if (Desired == AnimState)
+    {
+        return;
+    }
+    AnimState = Desired;
+    switch (Desired)
+    {
+    case EHerdsmanAnimState::Celebrate:
+        HerdsmanMesh->PlayAnimation(CelebrateAnim, true);
+        HerdsmanMesh->SetPlayRate(1.0f);
+        break;
+    case EHerdsmanAnimState::Hit:
+        HerdsmanMesh->PlayAnimation(HitAnim, false);
+        HerdsmanMesh->SetPlayRate(1.2f);
+        break;
+    case EHerdsmanAnimState::Interact:
+        HerdsmanMesh->PlayAnimation(InteractAnim, false);
+        HerdsmanMesh->SetPlayRate(1.6f);
+        break;
+    case EHerdsmanAnimState::Slide:
+        HerdsmanMesh->PlayAnimation(SlideAnim, true);
+        HerdsmanMesh->SetPlayRate(1.0f);
+        break;
+    case EHerdsmanAnimState::Run:
+        HerdsmanMesh->PlayAnimation(RunAnim, true);
+        HerdsmanMesh->SetPlayRate(1.25f);
+        break;
+    case EHerdsmanAnimState::Walk:
+        if (WalkAnim)
+        {
+            HerdsmanMesh->PlayAnimation(WalkAnim, true);
+            HerdsmanMesh->SetPlayRate(1.15f);
+        }
+        break;
+    default:
+        if (IdleAnim)
+        {
+            HerdsmanMesh->PlayAnimation(IdleAnim, true);
+            HerdsmanMesh->SetPlayRate(1.0f);
+        }
+        break;
+    }
 }
 
 void AXiaomaHerdsman::SetMovementEnabled(bool bEnabled)
@@ -251,22 +426,6 @@ void AXiaomaHerdsman::EndSlide()
     SyncCurrentCellNow();
 }
 
-void AXiaomaHerdsman::UpdateCamera(float DeltaSeconds)
-{
-    if (!CameraBoom)
-    {
-        return;
-    }
-    const float TargetArm = bOverviewCamera ? 1240.f : 760.f;
-    CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, TargetArm, DeltaSeconds, 8.f);
-
-    const FVector BoardCenter(280.f, 280.f, HerdsmanPlaneZ);
-    const FVector TargetWorld = bOverviewCamera ? BoardCenter : GetActorLocation();
-    const FVector Offset = TargetWorld - GetActorLocation();
-    const FVector CurrentOffset = CameraBoom->GetRelativeLocation();
-    CameraBoom->SetRelativeLocation(FMath::VInterpTo(CurrentOffset, Offset, DeltaSeconds, 8.f));
-}
-
 void AXiaomaHerdsman::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -274,6 +433,14 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
     if (BoostRemaining > 0.f)
     {
         BoostRemaining = FMath::Max(0.f, BoostRemaining - DeltaSeconds);
+    }
+    if (InteractAnimRemaining > 0.f)
+    {
+        InteractAnimRemaining = FMath::Max(0.f, InteractAnimRemaining - DeltaSeconds);
+    }
+    if (HitAnimRemaining > 0.f)
+    {
+        HitAnimRemaining = FMath::Max(0.f, HitAnimRemaining - DeltaSeconds);
     }
 
     const float Speed = BaseMoveSpeed * (bSliding ? IceSpeedScale : 1.f)
@@ -289,6 +456,7 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
         Dir = SlideDir;
     }
 
+    bool bMoved = false;
     if (!Dir.IsNearlyZero())
     {
         const FVector Loc = GetActorLocation();
@@ -315,7 +483,7 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
             Next.Y = FMath::Clamp(TryY.Y, BoardMinXY, BoardMaxXY);
         }
 
-        const bool bMoved = !Next.Equals(Loc, 0.01f);
+        bMoved = !Next.Equals(Loc, 0.01f);
         if (bMoved)
         {
             Next.Z = HerdsmanPlaneZ;
@@ -335,25 +503,22 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
         {
             WalkCycle += DeltaSeconds * (BoostRemaining > 0.f ? 15.f : 11.f);
             DustAccum += DeltaSeconds;
-            if (!bSliding && DustAccum >= 0.22f)
+            if (bSliding)
+            {
+                if (DustAccum >= 0.14f)
+                {
+                    DustAccum = 0.f;
+                    AXiaomaParticleBurst::SpawnBurst(GetWorld(), Next - FVector(0.f, 0.f, 40.f),
+                        FLinearColor(0.62f, 0.88f, 1.0f), 4, 0.07f, 65.f, 80.f, 220.f, 0.32f);
+                }
+            }
+            else if (DustAccum >= 0.22f)
             {
                 DustAccum = 0.f;
                 AXiaomaParticleBurst::SpawnFootstepDust(GetWorld(), Next - FVector(0.f, 0.f, 40.f));
             }
-            if (VisualRoot)
-            {
-                // 滑行时几乎不颠：脚下是冰，跳着滑反而看着别扭
-                const float Hop = FMath::Abs(FMath::Sin(WalkCycle)) * (bSliding ? 2.f : 8.5f);
-                const float TiltRoll = bSliding ? 0.f : FMath::Sin(WalkCycle) * 5.5f;
-                const float LeanPitch = bSliding ? 0.f : -6.0f;
-                VisualRoot->SetRelativeLocation(FVector(0.f, 0.f, -44.f + Hop));
-                VisualRoot->SetRelativeRotation(FRotator(LeanPitch, 0.f, TiltRoll));
-                VisualRoot->SetRelativeScale3D(FVector(1.f));
-            }
             UpdateCurrentCell();
 
-            // 冰面判定看脚下这一格，而且不用带 12% 缓冲的 CurrentCell：
-            // 一踩上去就得开始滑，不能等走进 62% 才反应
             if (IsIceAt(WorldToRawCell(Next)))
             {
                 if (!bSliding)
@@ -366,23 +531,7 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
                 EndSlide();
             }
         }
-        else if (VisualRoot)
-        {
-            // 顶住了障碍：停下脚步，轻微呼吸
-            const FVector Cur = VisualRoot->GetRelativeLocation();
-            VisualRoot->SetRelativeLocation(FMath::VInterpTo(Cur, FVector(0.f, 0.f, -44.f), DeltaSeconds, 12.f));
-            VisualRoot->SetRelativeRotation(FMath::RInterpTo(VisualRoot->GetRelativeRotation(), FRotator::ZeroRotator, DeltaSeconds, 12.f));
-        }
-    }
-    else if (VisualRoot)
-    {
-        const FVector Cur = VisualRoot->GetRelativeLocation();
-        VisualRoot->SetRelativeLocation(FMath::VInterpTo(Cur, FVector(0.f, 0.f, -44.f), DeltaSeconds, 12.f));
-        VisualRoot->SetRelativeRotation(FMath::RInterpTo(VisualRoot->GetRelativeRotation(), FRotator::ZeroRotator, DeltaSeconds, 12.f));
-        const float IdleTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
-        const float Breath = 1.f + 0.028f * FMath::Sin(IdleTime * 3.0f);
-        VisualRoot->SetRelativeScale3D(FVector(1.f, 1.f, Breath));
     }
 
-    UpdateCamera(DeltaSeconds);
+    UpdateAnimationState(bMoved);
 }

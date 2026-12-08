@@ -4,8 +4,8 @@
 #include "GameFramework/Character.h"
 #include "XiaomaHerdsman.generated.h"
 
-class USpringArmComponent;
-class UCameraComponent;
+class UAnimSequence;
+class USkeletalMeshComponent;
 class UStaticMeshComponent;
 
 DECLARE_DELEGATE_OneParam(FXiaomaHerdsmanCellDelegate, FIntPoint /*NewCell*/);
@@ -27,8 +27,11 @@ public:
     void MoveRightInput(float Value);
 
     void TeleportToCell(FIntPoint Cell);
-    void SetOverviewCamera(bool bEnable);
     void SetMovementEnabled(bool bEnabled);
+    void PlayInteractAnim();
+    void PlayHitAnim();
+    void PlayCelebrateAnim();
+    void ClearCelebrateAnim();
     void SetSpeedBoost(float DurationSeconds);
     bool IsSpeedBoostActive() const { return BoostRemaining > 0.f; }
     float GetBoostRemaining() const { return BoostRemaining; }
@@ -72,9 +75,21 @@ public:
     virtual void Tick(float DeltaSeconds) override;
 
 private:
+    enum class EHerdsmanAnimState : uint8
+    {
+        None,
+        Idle,
+        Walk,
+        Run,
+        Slide,
+        Interact,
+        Hit,
+        Celebrate
+    };
+
     void BuildVisuals();
     void UpdateCurrentCell();
-    void UpdateCamera(float DeltaSeconds);
+    void UpdateAnimationState(bool bMoved);
 
     static FVector CellToWorld(FIntPoint Cell);
     static FIntPoint WorldToRawCell(const FVector& Location);
@@ -89,24 +104,45 @@ private:
     void SyncCurrentCellNow();
 
     UPROPERTY()
-    TObjectPtr<USpringArmComponent> CameraBoom;
-
-    UPROPERTY()
-    TObjectPtr<UCameraComponent> FollowCamera;
-
-    UPROPERTY()
     TObjectPtr<USceneComponent> VisualRoot;
+
+    UPROPERTY()
+    TObjectPtr<USkeletalMeshComponent> HerdsmanMesh;
+
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> IdleAnim;
+
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> WalkAnim;
+
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> RunAnim;
+
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> SlideAnim;
+
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> InteractAnim;
+
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> HitAnim;
+
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> CelebrateAnim;
 
     FIntPoint CurrentCell = FIntPoint(5, 0);
     /** 进入当前格之前所在的那一格（见 GetPreviousCell 的说明） */
     FIntPoint PreviousCell = FIntPoint(5, 0);
     FVector2D PendingInput = FVector2D::ZeroVector;
-    bool bOverviewCamera = false;
     bool bMovementEnabled = true;
     float BaseMoveSpeed = 340.f;
     float BoostRemaining = 0.f;
     float WalkCycle = 0.f;
     float DustAccum = 0.f;
+    float InteractAnimRemaining = 0.f;
+    float HitAnimRemaining = 0.f;
+    bool bCelebrating = false;
+    EHerdsmanAnimState AnimState = EHerdsmanAnimState::None;
     FXiaomaHerdsmanCellDelegate OnCellChanged;
     FXiaomaHerdsmanSlideDelegate OnSlideBegin;
     TFunction<bool(FIntPoint)> CellBlocked;
