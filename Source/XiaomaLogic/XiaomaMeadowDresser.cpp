@@ -511,3 +511,28 @@ void AXiaomaMeadowDresser::Tick(float DeltaSeconds)
         Bf.RightWing->SetRelativeScale3D(FVector(0.14f, 0.11f, 0.015f));
     }
 }
+
+void AXiaomaMeadowDresser::ApplyQualityPreset(int32 Preset)
+{
+    const int32 Clamped = FMath::Clamp(Preset, 0, 2);
+    const bool bLow = (Clamped == 0);
+    const bool bHigh = (Clamped == 2);
+
+    for (int32 i = 0; i < WindGroups.Num(); ++i)
+    {
+        UInstancedStaticMeshComponent* Comp = WindGroups[i].ISMC;
+        if (!Comp)
+        {
+            continue;
+        }
+        const bool bOptionalLayer = (i == 2 || i == 4);
+        Comp->SetVisibility(!(bLow && bOptionalLayer), false);
+        Comp->SetCullDistances(0, bLow ? 1600 : (bHigh ? 0 : 2800));
+        Comp->SetCastShadow(false);
+    }
+    if (PollenISMC)
+    {
+        PollenISMC->SetVisibility(!bLow, false);
+    }
+    SetActorTickEnabled(!bLow);
+}

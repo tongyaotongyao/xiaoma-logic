@@ -69,6 +69,7 @@ private:
     UFUNCTION() void OnToggleFullscreen();
     UFUNCTION() void OnCycleSummonMode();
     UFUNCTION() void OnCycleTabCameraMode();
+    UFUNCTION() void OnCycleQualityPreset();
     UFUNCTION() void OnRebindInteract();
     UFUNCTION() void OnRebindMark();
     UFUNCTION() void OnRebindOverview();

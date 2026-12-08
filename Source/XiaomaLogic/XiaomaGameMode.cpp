@@ -46,13 +46,14 @@ const FVector OverviewCamFocus(280.f, 640.f, 110.f);
 constexpr double RoundSaveIntervalSeconds = 2.0;
 
 /** 注入《史莱姆牧场》风格的明亮午后后处理与柔光远景雾 */
-void ApplyStylizedAtmosphere(UWorld* World)
+APostProcessVolume* ApplyStylizedAtmosphere(UWorld* World)
 {
     if (!World)
     {
-        return;
+        return nullptr;
     }
-    if (APostProcessVolume* PPV = World->SpawnActor<APostProcessVolume>(FVector(280.f, 280.f, 200.f), FRotator::ZeroRotator))
+    APostProcessVolume* PPV = World->SpawnActor<APostProcessVolume>(FVector(280.f, 280.f, 200.f), FRotator::ZeroRotator);
+    if (PPV)
     {
         PPV->bUnbound = true;
         PPV->Settings.bOverride_BloomIntensity = true;
@@ -84,11 +85,13 @@ void ApplyStylizedAtmosphere(UWorld* World)
             FogComp->SetFogInscatteringColor(FLinearColor(0.76f, 0.90f, 0.96f, 1.0f));
         }
     }
+    return PPV;
 }
 }
 
 AXiaomaGameMode::AXiaomaGameMode()
 {
+    PrimaryActorTick.bCanEverTick = true;
     PlayerControllerClass = AXiaomaPlayerController::StaticClass();
     DefaultPawnClass = nullptr;
     HUDClass = nullptr;
@@ -97,10 +100,10 @@ AXiaomaGameMode::AXiaomaGameMode()
 void AXiaomaGameMode::BeginPlay()
 {
     Super::BeginPlay();
-    ApplyStylizedAtmosphere(GetWorld());
+    StylizedPPV = ApplyStylizedAtmosphere(GetWorld());
     if (GetWorld())
     {
-        GetWorld()->SpawnActor<AXiaomaMeadowDresser>();
+        MeadowDresser = GetWorld()->SpawnActor<AXiaomaMeadowDresser>();
     }
     FString LoadError;
     if (!FXiaomaPuzzle::LoadLevels(Levels, LoadError))
@@ -167,6 +170,21 @@ void AXiaomaGameMode::BeginPlay()
     }
     StartBackgroundAudio();
     ApplyAudioVolumes();
+    int32 DesiredQuality = Progress ? static_cast<int32>(Progress->QualityPreset) : 2;
+    int32 CmdQuality = -1;
+    if (FParse::Value(FCommandLine::Get(), TEXT("Quality="), CmdQuality) && CmdQuality >= 0 && CmdQuality <= 2)
+    {
+        DesiredQuality = CmdQuality;
+    }
+    ApplyQualityPreset(DesiredQuality);
+
+    if (FParse::Value(FCommandLine::Get(), TEXT("BenchOut="), BenchOutPath) && !BenchOutPath.IsEmpty())
+    {
+        FParse::Value(FCommandLine::Get(), TEXT("BenchFrames="), BenchTargetFrames);
+        BenchTargetFrames = FMath::Clamp(BenchTargetFrames, 30, 600);
+        BenchWarmupFrames = 30;
+        BenchFrameTimes.Reset();
+    }
     if (Controller)
     {
         GameWidget = CreateWidget<UXiaomaHUDWidget>(Controller, UXiaomaHUDWidget::StaticClass());
@@ -769,6 +787,111 @@ void AXiaomaGameMode::CycleTabCameraMode()
         if (Herdsman) Herdsman->SetOverviewCamera(false);
         SaveProgress();
         if (GameWidget) GameWidget->Refresh();
+    }
+}
+
+int32 AXiaomaGameMode::GetQualityPreset() const
+{
+    return Progress ? FMath::Clamp(static_cast<int32>(Progress->QualityPreset), 0, 2) : 2;
+}
+
+void AXiaomaGameMode::CycleQualityPreset()
+{
+    const int32 Next = (GetQualityPreset() + 1) % 3;
+    if (Progress)
+    {
+        Progress->QualityPreset = static_cast<uint8>(Next);
+        SaveProgress();
+    }
+    ApplyQualityPreset(Next);
+    if (GameWidget) GameWidget->Refresh();
+}
+
+void AXiaomaGameMode::ApplyQualityPreset(int32 Preset)
+{
+    const int32 Clamped = FMath::Clamp(Preset, 0, 2);
+    ActiveQualityPreset = Clamped;
+    if (MeadowDresser)
+    {
+        MeadowDresser->ApplyQualityPreset(Clamped);
+    }
+    if (StylizedPPV)
+    {
+        const bool bLow = (Clamped == 0);
+        StylizedPPV->Settings.bOverride_BloomIntensity = !bLow;
+        StylizedPPV->Settings.BloomIntensity = bLow ? 0.f : 0.35f;
+        StylizedPPV->Settings.bOverride_DepthOfFieldFstop = (Clamped == 2);
+    }
+    if (UWorld* World = GetWorld())
+    {
+        if (GEngine && !IsRunningCommandlet())
+        {
+            if (Clamped == 0)
+            {
+                GEngine->Exec(World, TEXT("sg.ShadowQuality 0"));
+                GEngine->Exec(World, TEXT("sg.PostProcessQuality 0"));
+                GEngine->Exec(World, TEXT("sg.EffectsQuality 0"));
+                GEngine->Exec(World, TEXT("sg.AntiAliasingQuality 0"));
+                GEngine->Exec(World, TEXT("r.BloomQuality 0"));
+                GEngine->Exec(World, TEXT("r.DepthOfFieldQuality 0"));
+                GEngine->Exec(World, TEXT("r.ScreenPercentage 85"));
+            }
+            else if (Clamped == 1)
+            {
+                GEngine->Exec(World, TEXT("sg.ShadowQuality 1"));
+                GEngine->Exec(World, TEXT("sg.PostProcessQuality 1"));
+                GEngine->Exec(World, TEXT("sg.EffectsQuality 1"));
+                GEngine->Exec(World, TEXT("sg.AntiAliasingQuality 1"));
+                GEngine->Exec(World, TEXT("r.BloomQuality 3"));
+                GEngine->Exec(World, TEXT("r.DepthOfFieldQuality 1"));
+                GEngine->Exec(World, TEXT("r.ScreenPercentage 100"));
+            }
+            else
+            {
+                GEngine->Exec(World, TEXT("sg.ShadowQuality 3"));
+                GEngine->Exec(World, TEXT("sg.PostProcessQuality 3"));
+                GEngine->Exec(World, TEXT("sg.EffectsQuality 2"));
+                GEngine->Exec(World, TEXT("sg.AntiAliasingQuality 2"));
+                GEngine->Exec(World, TEXT("r.BloomQuality 5"));
+                GEngine->Exec(World, TEXT("r.DepthOfFieldQuality 2"));
+                GEngine->Exec(World, TEXT("r.ScreenPercentage 100"));
+            }
+        }
+    }
+}
+
+void AXiaomaGameMode::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (BenchOutPath.IsEmpty())
+    {
+        return;
+    }
+    if (BenchWarmupFrames > 0)
+    {
+        --BenchWarmupFrames;
+        return;
+    }
+    BenchFrameTimes.Add(DeltaSeconds);
+    if (BenchFrameTimes.Num() >= BenchTargetFrames)
+    {
+        double Sum = 0.0;
+        for (float Dt : BenchFrameTimes)
+        {
+            Sum += Dt;
+        }
+        const double AvgMs = (Sum / BenchFrameTimes.Num()) * 1000.0;
+        const double AvgFps = AvgMs > 0.001 ? 1000.0 / AvgMs : 0.0;
+        TArray<float> Sorted = BenchFrameTimes;
+        Sorted.Sort();
+        const int32 P99Idx = FMath::Clamp(FMath::FloorToInt(Sorted.Num() * 0.99f), 0, Sorted.Num() - 1);
+        const double P99Ms = Sorted[P99Idx] * 1000.0;
+        const FString Summary = FString::Printf(
+            TEXT("Quality=%d Frames=%d AvgFPS=%.2f AvgFrameMs=%.2f P99FrameMs=%.2f\n"),
+            ActiveQualityPreset, BenchFrameTimes.Num(), AvgFps, AvgMs, P99Ms);
+        FFileHelper::SaveStringToFile(Summary, *BenchOutPath);
+        BenchOutPath.Empty();
+        FPlatformMisc::RequestExit(false);
     }
 }
 

@@ -18,6 +18,7 @@ class XIAOMALOGIC_API AXiaomaMeadowDresser : public AActor
 public:
     AXiaomaMeadowDresser();
     virtual void Tick(float DeltaSeconds) override;
+    void ApplyQualityPreset(int32 Preset);
 
 protected:
     virtual void BeginPlay() override;

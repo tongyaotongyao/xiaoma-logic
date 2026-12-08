@@ -70,6 +70,7 @@ class XIAOMALOGIC_API AXiaomaGameMode : public AGameModeBase
 public:
     AXiaomaGameMode();
     virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
     void ShowMenu();
@@ -125,6 +126,9 @@ public:
     void SetSfxVolume(float Value);
     float GetAmbientVolume() const;
     void SetAmbientVolume(float Value);
+    int32 GetQualityPreset() const;
+    void CycleQualityPreset();
+    void ApplyQualityPreset(int32 Preset);
 
     EXiaomaScreen GetScreen() const { return Screen; }
     int32 GetLevelNumber() const { return CurrentLevelIndex + 1; }
@@ -269,4 +273,16 @@ private:
 
     UPROPERTY()
     TObjectPtr<class UAudioComponent> AmbientAudioComp;
+
+    UPROPERTY()
+    TObjectPtr<class AXiaomaMeadowDresser> MeadowDresser;
+
+    UPROPERTY()
+    TObjectPtr<class APostProcessVolume> StylizedPPV;
+
+    FString BenchOutPath;
+    int32 BenchWarmupFrames = 30;
+    int32 BenchTargetFrames = 180;
+    int32 ActiveQualityPreset = 2;
+    TArray<float> BenchFrameTimes;
 };

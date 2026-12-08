@@ -392,10 +392,13 @@ void UXiaomaHUDWidget::BuildSettings(UCanvasPanel* Root)
         HSlot->SetPadding(FMargin(4.f, 0.f));
         return Btn;
     };
-    AddHalfBtn(bFull ? TEXT("显示模式：全屏") : TEXT("显示模式：窗口"))
+    AddHalfBtn(bFull ? TEXT("显示：全屏") : TEXT("显示：窗口"))
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnToggleFullscreen);
-    AddHalfBtn(Game.IsValid() && Game->IsSoundEnabled() ? TEXT("声音总开关：开") : TEXT("声音总开关：关"))
+    AddHalfBtn(Game.IsValid() && Game->IsSoundEnabled() ? TEXT("声音：开") : TEXT("声音：关"))
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnSound);
+    const int32 QPreset = Game.IsValid() ? Game->GetQualityPreset() : 2;
+    const TCHAR* QLabel = QPreset == 0 ? TEXT("画质：低") : (QPreset == 1 ? TEXT("画质：中") : TEXT("画质：高"));
+    AddHalfBtn(QLabel)->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnCycleQualityPreset);
     UVerticalBoxSlot* TopSlot = Panel->AddChildToVerticalBox(TopRow);
     TopSlot->SetPadding(FMargin(0.f, 3.f));
 
@@ -646,6 +649,7 @@ void UXiaomaHUDWidget::OnCloseSettings() { if (Game.IsValid()) Game->CloseSettin
 void UXiaomaHUDWidget::OnToggleFullscreen() { if (Game.IsValid()) Game->ToggleFullscreen(); }
 void UXiaomaHUDWidget::OnCycleSummonMode() { if (Game.IsValid()) Game->CycleSummonMode(); }
 void UXiaomaHUDWidget::OnCycleTabCameraMode() { if (Game.IsValid()) Game->CycleTabCameraMode(); }
+void UXiaomaHUDWidget::OnCycleQualityPreset() { if (Game.IsValid()) Game->CycleQualityPreset(); }
 void UXiaomaHUDWidget::OnRebindInteract() { if (Game.IsValid()) Game->StartRebind(EXiaomaBindAction::Interact); }
 void UXiaomaHUDWidget::OnRebindMark() { if (Game.IsValid()) Game->StartRebind(EXiaomaBindAction::Mark); }
 void UXiaomaHUDWidget::OnRebindOverview() { if (Game.IsValid()) Game->StartRebind(EXiaomaBindAction::Overview); }

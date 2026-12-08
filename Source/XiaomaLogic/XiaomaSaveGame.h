@@ -198,6 +198,10 @@ public:
     UPROPERTY(SaveGame)
     float AmbientVolume = 0.60f;
 
+    /** 0: 低画质, 1: 中画质, 2: 高画质（默认） */
+    UPROPERTY(SaveGame)
+    uint8 QualityPreset = 2;
+
     /** 0: 长按打开轮盘松手确认, 1: 按一下切换轮盘, 2: 直接放当前格颜色（默认） */
     UPROPERTY(SaveGame)
     uint8 SummonMode = 0;
