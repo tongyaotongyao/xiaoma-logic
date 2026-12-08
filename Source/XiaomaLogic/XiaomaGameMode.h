@@ -113,6 +113,15 @@ public:
     void SubmitAnswer();
     void ToggleSound();
     bool IsSoundEnabled() const;
+    void PlaySFX(const TCHAR* AssetName, bool bRandomPitch = false);
+    float GetMasterVolume() const;
+    void SetMasterVolume(float Value);
+    float GetMusicVolume() const;
+    void SetMusicVolume(float Value);
+    float GetSfxVolume() const;
+    void SetSfxVolume(float Value);
+    float GetAmbientVolume() const;
+    void SetAmbientVolume(float Value);
 
     EXiaomaScreen GetScreen() const { return Screen; }
     int32 GetLevelNumber() const { return CurrentLevelIndex + 1; }
@@ -191,6 +200,8 @@ private:
     void NotifyMechanismsBoardChanged();
     void LoseLife(const FString& Reason);
     void PlayFeedback(const TCHAR* Name);
+    void StartBackgroundAudio();
+    void ApplyAudioVolumes();
 
     TArray<FXiaomaLevel> Levels;
     TArray<uint8> Cells; // 0 空, 1 标记 X, 2 小马
@@ -245,4 +256,10 @@ private:
 
     UPROPERTY()
     TObjectPtr<UXiaomaSaveGame> Progress;
+
+    UPROPERTY()
+    TObjectPtr<class UAudioComponent> BgmAudioComp;
+
+    UPROPERTY()
+    TObjectPtr<class UAudioComponent> AmbientAudioComp;
 };

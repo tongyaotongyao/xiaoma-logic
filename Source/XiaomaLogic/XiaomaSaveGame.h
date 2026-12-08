@@ -186,6 +186,18 @@ public:
     UPROPERTY(SaveGame)
     bool bSoundEnabled = true;
 
+    UPROPERTY(SaveGame)
+    float MasterVolume = 1.0f;
+
+    UPROPERTY(SaveGame)
+    float MusicVolume = 0.72f;
+
+    UPROPERTY(SaveGame)
+    float SfxVolume = 1.0f;
+
+    UPROPERTY(SaveGame)
+    float AmbientVolume = 0.60f;
+
     /** 0: 长按打开轮盘松手确认, 1: 按一下切换轮盘, 2: 直接放当前格颜色（默认） */
     UPROPERTY(SaveGame)
     uint8 SummonMode = 0;

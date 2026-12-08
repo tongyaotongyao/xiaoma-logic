@@ -47,6 +47,7 @@ private:
     void BuildMenu(UCanvasPanel* Root);
     void BuildLevelSelect(UCanvasPanel* Root);
     void BuildSettings(UCanvasPanel* Root);
+    void AddVolumeRow(UVerticalBox* Parent, const FString& Title, float Value, int32 ChannelIndex);
     void BuildGameHUD(UCanvasPanel* Root);
     void BuildOverlay(UCanvasPanel* Root, const FString& Title, const FString& Detail);
 
@@ -73,6 +74,16 @@ private:
     UFUNCTION() void OnResetKeys();
     UFUNCTION() void OnQuit();
     UFUNCTION() void OnSound();
+    UFUNCTION() void OnUIHoverAudio();
+    UFUNCTION() void OnUIClickAudio();
+    UFUNCTION() void OnMasterVolChanged(float Value);
+    UFUNCTION() void OnMusicVolChanged(float Value);
+    UFUNCTION() void OnSfxVolChanged(float Value);
+    UFUNCTION() void OnAmbientVolChanged(float Value);
 
+    TWeakObjectPtr<UTextBlock> MasterVolLabel;
+    TWeakObjectPtr<UTextBlock> MusicVolLabel;
+    TWeakObjectPtr<UTextBlock> SfxVolLabel;
+    TWeakObjectPtr<UTextBlock> AmbientVolLabel;
     TWeakObjectPtr<AXiaomaGameMode> Game;
 };

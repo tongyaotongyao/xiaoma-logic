@@ -229,7 +229,7 @@ def build_fence_courtyard_and_props():
     # 围栏内角整齐点缀高精细 PBR 干草垛（thatch_roof_angled 2K PBR）与 Poly Haven PBR 木桶
     # 左上角
     spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_TL1", (-235.0, 680.0, GZ), 25.0, (1.05, 1.05, 1.05), snap_ground=True)
-    spawn_mesh("/Game/PolyHaven/Barrel_02", "QEnv_Barrel_TL", (-150.0, 725.0, GZ), 15.0, (0.012, 0.012, 0.011), snap_ground=True)
+    spawn_mesh("/Game/FarmVillage/Barrel_Apples", "QEnv_Barrel_TL", (-150.0, 725.0, GZ), 15.0, (1.05, 1.05, 1.05), snap_ground=True)
     # 右上角（3 捆叠放干草垛 + 木桶）
     h1 = spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_TR1", (770.0, 695.0, GZ), -25.0, (1.05, 1.05, 1.05), snap_ground=True)
     spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_TR2", (830.0, 635.0, GZ), -25.0, (1.05, 1.05, 1.05), snap_ground=True)
@@ -237,11 +237,11 @@ def build_fence_courtyard_and_props():
         o, e = h1.get_actor_bounds(False)
         top_z = o.z + e.z
         spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_TR3", (800.0, 665.0, top_z - 4.0), -20.0, (1.00, 1.00, 1.00))
-    spawn_mesh("/Game/PolyHaven/barrel_03", "QEnv_Barrel_TR", (875.0, 545.0, GZ), 40.0, (0.011, 0.011, 0.010), snap_ground=True)
+    spawn_mesh("/Game/FarmVillage/Barrel", "QEnv_Barrel_TR", (875.0, 545.0, GZ), 40.0, (1.05, 1.05, 1.05), snap_ground=True)
     # 左下角 & 右下角
     spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_BL1", (-295.0, -35.0, GZ), 85.0, (1.05, 1.05, 1.05), snap_ground=True)
-    spawn_mesh("/Game/PolyHaven/Barrel_02", "QEnv_Barrel_BL", (-310.0, 75.0, GZ), 20.0, (0.012, 0.012, 0.011), snap_ground=True)
-    spawn_mesh("/Game/PolyHaven/barrel_03", "QEnv_Barrel_BR", (870.0, -55.0, GZ), 55.0, (0.011, 0.011, 0.010), snap_ground=True)
+    spawn_mesh("/Game/FarmVillage/Barrel", "QEnv_Barrel_BL", (-310.0, 75.0, GZ), 20.0, (1.05, 1.05, 1.05), snap_ground=True)
+    spawn_mesh("/Game/FarmVillage/Barrel", "QEnv_Barrel_BR", (870.0, -55.0, GZ), 55.0, (1.05, 1.05, 1.05), snap_ground=True)
 
     # 左侧栏外：小推车；右侧栏外：水井（全部水平直立贴地）
     spawn_mesh("/Game/MedievalVillage/Prop_Wagon", "QEnv_Wagon_OutsideL", (-595.0, 165.0, GZ), -25.0, (0.011, 0.011, 0.011), snap_ground=True)
@@ -353,7 +353,7 @@ def main():
 
     # 外围框景风格化真树木（Quaternius CommonTree_1/2/3，与全局吉卜力翠绿草地风格完全统一）
     frame_trees = [
-        ("/Game/Quaternius/Nature/CommonTree_1", "QEnv_FrameTree_L1", (-760.0, -60.0, GZ), 25.0, (0.95, 0.95, 0.98)),
+        ("/Game/Quaternius/Nature/CommonTree_1", "QEnv_FrameTree_L1", (-890.0, -140.0, GZ), 25.0, (0.95, 0.95, 0.98)),
         ("/Game/Quaternius/Nature/CommonTree_2", "QEnv_FrameTree_L2", (-740.0, 620.0, GZ), 95.0, (1.02, 1.02, 1.05)),
         ("/Game/Quaternius/Nature/CommonTree_3", "QEnv_FrameTree_R1", (1340.0, -60.0, GZ), 140.0, (0.85, 0.85, 0.88)),
         ("/Game/Quaternius/Nature/CommonTree_1", "QEnv_FrameTree_R2", (1280.0, 640.0, GZ), 220.0, (1.05, 1.05, 1.08)),

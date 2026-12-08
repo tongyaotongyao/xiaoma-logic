@@ -7,6 +7,9 @@
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "Components/UniformGridPanel.h"
 #include "Components/VerticalBox.h"
@@ -95,7 +98,66 @@ UButton* UXiaomaHUDWidget::AddButton(UVerticalBox* Parent, const FString& Text, 
     Button->AddChild(Label);
     UVerticalBoxSlot* BoxSlot = Parent->AddChildToVerticalBox(Button);
     BoxSlot->SetPadding(FMargin(0.f, 3.f));
+    Button->OnHovered.AddDynamic(this, &UXiaomaHUDWidget::OnUIHoverAudio);
+    Button->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnUIClickAudio);
     return Button;
+}
+
+void UXiaomaHUDWidget::AddVolumeRow(UVerticalBox* Parent, const FString& Title, float Value, int32 ChannelIndex)
+{
+    UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+    UTextBlock* NameLbl = WidgetTree->ConstructWidget<UTextBlock>();
+    NameLbl->SetText(FText::FromString(Title));
+    FSlateFontInfo F = NameLbl->GetFont();
+    F.Size = 15;
+    NameLbl->SetFont(F);
+    NameLbl->SetColorAndOpacity(FSlateColor(Ink));
+    UHorizontalBoxSlot* NameSlot = Row->AddChildToHorizontalBox(NameLbl);
+    NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    NameSlot->SetVerticalAlignment(VAlign_Center);
+
+    USlider* Slider = WidgetTree->ConstructWidget<USlider>();
+    Slider->SetMinValue(0.0f);
+    Slider->SetMaxValue(1.0f);
+    Slider->SetStepSize(0.05f);
+    Slider->SetValue(FMath::Clamp(Value, 0.0f, 1.0f));
+    Slider->SetSliderBarColor(CreamLine);
+    Slider->SetSliderHandleColor(Green);
+    UHorizontalBoxSlot* SliderSlot = Row->AddChildToHorizontalBox(Slider);
+    SliderSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    SliderSlot->SetPadding(FMargin(8.f, 0.f));
+    SliderSlot->SetVerticalAlignment(VAlign_Center);
+
+    UTextBlock* PctLbl = WidgetTree->ConstructWidget<UTextBlock>();
+    PctLbl->SetText(FText::FromString(FString::Printf(TEXT("%3d%%"), FMath::RoundToInt(Value * 100.f))));
+    PctLbl->SetFont(F);
+    PctLbl->SetColorAndOpacity(FSlateColor(Muted));
+    UHorizontalBoxSlot* PctSlot = Row->AddChildToHorizontalBox(PctLbl);
+    PctSlot->SetVerticalAlignment(VAlign_Center);
+
+    if (ChannelIndex == 0)
+    {
+        MasterVolLabel = PctLbl;
+        Slider->OnValueChanged.AddDynamic(this, &UXiaomaHUDWidget::OnMasterVolChanged);
+    }
+    else if (ChannelIndex == 1)
+    {
+        MusicVolLabel = PctLbl;
+        Slider->OnValueChanged.AddDynamic(this, &UXiaomaHUDWidget::OnMusicVolChanged);
+    }
+    else if (ChannelIndex == 2)
+    {
+        SfxVolLabel = PctLbl;
+        Slider->OnValueChanged.AddDynamic(this, &UXiaomaHUDWidget::OnSfxVolChanged);
+    }
+    else
+    {
+        AmbientVolLabel = PctLbl;
+        Slider->OnValueChanged.AddDynamic(this, &UXiaomaHUDWidget::OnAmbientVolChanged);
+    }
+
+    UVerticalBoxSlot* RowSlot = Parent->AddChildToVerticalBox(Row);
+    RowSlot->SetPadding(FMargin(2.f, 3.f));
 }
 
 UVerticalBox* UXiaomaHUDWidget::MakePanel(UCanvasPanel* Root,
@@ -179,15 +241,20 @@ void UXiaomaHUDWidget::BuildLevelSelect(UCanvasPanel* Root)
 
 void UXiaomaHUDWidget::BuildSettings(UCanvasPanel* Root)
 {
-    UVerticalBox* Panel = MakePanel(Root, FVector2D::ZeroVector, FVector2D(460.f, 640.f),
+    UVerticalBox* Panel = MakePanel(Root, FVector2D::ZeroVector, FVector2D(500.f, 760.f),
         FVector2D(0.5f), FVector2D(0.5f));
-    AddText(Panel, TEXT("设置"), 32, Green);
+    AddText(Panel, TEXT("设置"), 30, Green);
 
     const bool bFull = Game.IsValid() && Game->IsFullscreen();
     AddButton(Panel, bFull ? TEXT("显示模式：全屏") : TEXT("显示模式：窗口"))
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnToggleFullscreen);
-    AddButton(Panel, Game.IsValid() && Game->IsSoundEnabled() ? TEXT("音效：开") : TEXT("音效：关"))
+    AddButton(Panel, Game.IsValid() && Game->IsSoundEnabled() ? TEXT("声音总开关：开") : TEXT("声音总开关：关"))
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnSound);
+
+    AddVolumeRow(Panel, TEXT("主音量"), Game.IsValid() ? Game->GetMasterVolume() : 1.0f, 0);
+    AddVolumeRow(Panel, TEXT("音乐音量"), Game.IsValid() ? Game->GetMusicVolume() : 0.72f, 1);
+    AddVolumeRow(Panel, TEXT("音效音量"), Game.IsValid() ? Game->GetSfxVolume() : 1.0f, 2);
+    AddVolumeRow(Panel, TEXT("环境音量"), Game.IsValid() ? Game->GetAmbientVolume() : 0.60f, 3);
 
     const EXiaomaSummonMode SMode = Game.IsValid() ? Game->GetSummonMode() : EXiaomaSummonMode::HoldWheel;
     const TCHAR* SText = SMode == EXiaomaSummonMode::HoldWheel ? TEXT("召唤方式：长按轮盘（松手确认）")
@@ -366,6 +433,28 @@ void UXiaomaHUDWidget::OnRebindHint() { if (Game.IsValid()) Game->StartRebind(EX
 void UXiaomaHUDWidget::OnRebindUndo() { if (Game.IsValid()) Game->StartRebind(EXiaomaBindAction::Undo); }
 void UXiaomaHUDWidget::OnResetKeys() { if (Game.IsValid()) Game->ResetDefaultKeys(); }
 void UXiaomaHUDWidget::OnSound() { if (Game.IsValid()) Game->ToggleSound(); }
+void UXiaomaHUDWidget::OnUIHoverAudio() { if (Game.IsValid()) Game->PlaySFX(TEXT("SFX_UIHover"), true); }
+void UXiaomaHUDWidget::OnUIClickAudio() { if (Game.IsValid()) Game->PlaySFX(TEXT("SFX_UIClick"), true); }
+void UXiaomaHUDWidget::OnMasterVolChanged(float Value)
+{
+    if (Game.IsValid()) Game->SetMasterVolume(Value);
+    if (MasterVolLabel.IsValid()) MasterVolLabel->SetText(FText::FromString(FString::Printf(TEXT("%3d%%"), FMath::RoundToInt(Value * 100.f))));
+}
+void UXiaomaHUDWidget::OnMusicVolChanged(float Value)
+{
+    if (Game.IsValid()) Game->SetMusicVolume(Value);
+    if (MusicVolLabel.IsValid()) MusicVolLabel->SetText(FText::FromString(FString::Printf(TEXT("%3d%%"), FMath::RoundToInt(Value * 100.f))));
+}
+void UXiaomaHUDWidget::OnSfxVolChanged(float Value)
+{
+    if (Game.IsValid()) Game->SetSfxVolume(Value);
+    if (SfxVolLabel.IsValid()) SfxVolLabel->SetText(FText::FromString(FString::Printf(TEXT("%3d%%"), FMath::RoundToInt(Value * 100.f))));
+}
+void UXiaomaHUDWidget::OnAmbientVolChanged(float Value)
+{
+    if (Game.IsValid()) Game->SetAmbientVolume(Value);
+    if (AmbientVolLabel.IsValid()) AmbientVolLabel->SetText(FText::FromString(FString::Printf(TEXT("%3d%%"), FMath::RoundToInt(Value * 100.f))));
+}
 void UXiaomaHUDWidget::OnQuit()
 {
     if (APlayerController* Controller = GetOwningPlayer())

@@ -27,6 +27,10 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundClass.h"
+#include "Sound/SoundMix.h"
+#include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
@@ -161,6 +165,8 @@ void AXiaomaGameMode::BeginPlay()
     {
         Controller->SetViewTarget(BoardCamera);
     }
+    StartBackgroundAudio();
+    ApplyAudioVolumes();
     if (Controller)
     {
         GameWidget = CreateWidget<UXiaomaHUDWidget>(Controller, UXiaomaHUDWidget::StaticClass());
@@ -325,6 +331,7 @@ void AXiaomaGameMode::ToggleSound()
     if (Progress)
     {
         Progress->bSoundEnabled = !Progress->bSoundEnabled;
+        ApplyAudioVolumes();
         SaveProgress();
         if (GameWidget)
         {
@@ -333,36 +340,154 @@ void AXiaomaGameMode::ToggleSound()
     }
 }
 
+float AXiaomaGameMode::GetMasterVolume() const
+{
+    return Progress ? Progress->MasterVolume : 1.0f;
+}
+
+void AXiaomaGameMode::SetMasterVolume(float Value)
+{
+    if (!Progress) return;
+    Progress->MasterVolume = FMath::Clamp(Value, 0.0f, 1.0f);
+    ApplyAudioVolumes();
+    SaveProgress();
+}
+
+float AXiaomaGameMode::GetMusicVolume() const
+{
+    return Progress ? Progress->MusicVolume : 0.72f;
+}
+
+void AXiaomaGameMode::SetMusicVolume(float Value)
+{
+    if (!Progress) return;
+    Progress->MusicVolume = FMath::Clamp(Value, 0.0f, 1.0f);
+    ApplyAudioVolumes();
+    SaveProgress();
+}
+
+float AXiaomaGameMode::GetSfxVolume() const
+{
+    return Progress ? Progress->SfxVolume : 1.0f;
+}
+
+void AXiaomaGameMode::SetSfxVolume(float Value)
+{
+    if (!Progress) return;
+    Progress->SfxVolume = FMath::Clamp(Value, 0.0f, 1.0f);
+    ApplyAudioVolumes();
+    SaveProgress();
+}
+
+float AXiaomaGameMode::GetAmbientVolume() const
+{
+    return Progress ? Progress->AmbientVolume : 0.60f;
+}
+
+void AXiaomaGameMode::SetAmbientVolume(float Value)
+{
+    if (!Progress) return;
+    Progress->AmbientVolume = FMath::Clamp(Value, 0.0f, 1.0f);
+    ApplyAudioVolumes();
+    SaveProgress();
+}
+
+void AXiaomaGameMode::StartBackgroundAudio()
+{
+    UWorld* World = GetWorld();
+    if (!World || IsRunningCommandlet() || !GEngine || !GEngine->UseSound())
+    {
+        return;
+    }
+    if (!BgmAudioComp)
+    {
+        if (USoundBase* Bgm = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/BGM_Pastoral.BGM_Pastoral")))
+        {
+            BgmAudioComp = UGameplayStatics::SpawnSound2D(this, Bgm, 0.75f, 1.0f, 0.0f, nullptr, false, false);
+        }
+    }
+    if (!AmbientAudioComp)
+    {
+        if (USoundBase* Amb = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/AMB_MeadowBreeze.AMB_MeadowBreeze")))
+        {
+            AmbientAudioComp = UGameplayStatics::SpawnSound2D(this, Amb, 0.60f, 1.0f, 0.0f, nullptr, false, false);
+        }
+    }
+}
+
+void AXiaomaGameMode::ApplyAudioVolumes()
+{
+    UWorld* World = GetWorld();
+    if (!World || IsRunningCommandlet() || !GEngine || !GEngine->UseSound())
+    {
+        return;
+    }
+    USoundMix* Mix = LoadObject<USoundMix>(nullptr, TEXT("/Game/Audio/SM_Main.SM_Main"));
+    if (!Mix)
+    {
+        return;
+    }
+    const bool bEnabled = IsSoundEnabled();
+    const float Master = bEnabled ? GetMasterVolume() : 0.0f;
+    const float Music = GetMusicVolume();
+    const float Sfx = GetSfxVolume();
+    const float Amb = GetAmbientVolume();
+
+    if (USoundClass* SCMaster = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_Master.SC_Master")))
+    {
+        UGameplayStatics::SetSoundMixClassOverride(this, Mix, SCMaster, Master, 1.0f, 0.05f, true);
+    }
+    if (USoundClass* SCMusic = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_Music.SC_Music")))
+    {
+        UGameplayStatics::SetSoundMixClassOverride(this, Mix, SCMusic, Music, 1.0f, 0.05f, true);
+    }
+    if (USoundClass* SCSfx = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_SFX.SC_SFX")))
+    {
+        UGameplayStatics::SetSoundMixClassOverride(this, Mix, SCSfx, Sfx, 1.0f, 0.05f, true);
+    }
+    if (USoundClass* SCAmb = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_Ambient.SC_Ambient")))
+    {
+        UGameplayStatics::SetSoundMixClassOverride(this, Mix, SCAmb, Amb, 1.0f, 0.05f, true);
+    }
+    UGameplayStatics::PushSoundMixModifier(this, Mix);
+}
+
+void AXiaomaGameMode::PlaySFX(const TCHAR* AssetName, bool bRandomPitch)
+{
+    if (!IsSoundEnabled() || GetWorld() == nullptr || IsRunningCommandlet() || !GEngine || !GEngine->UseSound())
+    {
+        return;
+    }
+    if (GetMasterVolume() <= 0.001f || GetSfxVolume() <= 0.001f)
+    {
+        return;
+    }
+    const FString Path = FString::Printf(TEXT("/Game/Audio/%s.%s"), AssetName, AssetName);
+    if (USoundBase* Sfx = LoadObject<USoundBase>(nullptr, *Path))
+    {
+        const float Pitch = bRandomPitch ? FMath::FRandRange(0.92f, 1.08f) : 1.0f;
+        UGameplayStatics::PlaySound2D(this, Sfx, 1.0f, Pitch);
+    }
+}
+
 void AXiaomaGameMode::PlayFeedback(const TCHAR* Name)
 {
-    if (!IsSoundEnabled())
+    if (FCString::Strcmp(Name, TEXT("Place")) == 0)
     {
+        PlaySFX(TEXT("SFX_SummonPony"), true);
         return;
     }
-
-    const FString Path = FPaths::ProjectContentDir() / TEXT("ImportSource/Audio")
-        / (FString(Name) + TEXT(".wav"));
-    TArray<uint8> File;
-    FWaveModInfo Info;
-    if (!FFileHelper::LoadFileToArray(File, *Path) || !Info.ReadWaveInfo(File.GetData(), File.Num())
-        || *Info.pFormatTag != 1 || *Info.pBitsPerSample != 16 || *Info.pChannels != 1
-        || *Info.pSamplesPerSec == 0 || Info.SampleDataSize == 0)
+    if (FCString::Strcmp(Name, TEXT("Error")) == 0)
     {
+        PlaySFX(TEXT("SFX_Error"), false);
         return;
     }
-
-    USoundWaveProcedural* Sound = NewObject<USoundWaveProcedural>(this);
-    Sound->SetSampleRate(*Info.pSamplesPerSec);
-    Sound->NumChannels = 1;
-    const float Duration = static_cast<float>(Info.SampleDataSize) / (2.f * *Info.pSamplesPerSec);
-    Sound->Duration = Duration;
-    Sound->QueueAudio(Info.SampleDataStart, Info.SampleDataSize);
-    if (UAudioComponent* Audio = UGameplayStatics::SpawnSound2D(this, Sound))
+    if (FCString::Strcmp(Name, TEXT("Win")) == 0)
     {
-        FTimerHandle StopTimer;
-        GetWorldTimerManager().SetTimer(StopTimer,
-            FTimerDelegate::CreateUObject(Audio, &UAudioComponent::Stop), Duration + 0.10f, false);
+        PlaySFX(TEXT("SFX_Win"), false);
+        return;
     }
+    PlaySFX(Name, false);
 }
 
 void AXiaomaGameMode::SaveProgress()
@@ -982,6 +1107,7 @@ void AXiaomaGameMode::OnHerdsmanSlideBegin()
     }
     // 此时主角刚站上第一块冰格、还没开始位移，快照停在这里正好是“重选方向”的位置
     PushUndoSnapshot();
+    PlaySFX(TEXT("SFX_IceSlide"), true);
 }
 
 void AXiaomaGameMode::OnBridgeStepped(AXiaomaBridge* Bridge)
@@ -1116,6 +1242,7 @@ void AXiaomaGameMode::OnHerdsmanCellChanged(FIntPoint NewCell)
         return;
     }
     ++StepCount;
+    PlaySFX(TEXT("SFX_Step"), true);
     if (Board)
     {
         Board->SetHighlightedCell(NewCell.X * FXiaomaPuzzle::Size + NewCell.Y);
@@ -1431,7 +1558,7 @@ void AXiaomaGameMode::PetPony(int32 ColourIndex)
     {
         Board->PetPony(ColourIndex);
     }
-    PlayFeedback(TEXT("Place"));
+    PlaySFX(TEXT("SFX_PetPony"), true);
     const int32 Bit = (1 << ColourIndex);
     if ((PettedMask & Bit) == 0 && Progress)
     {
@@ -1498,6 +1625,7 @@ void AXiaomaGameMode::GrantItemReward(EXiaomaItemType ItemType, const TCHAR* Sou
 void AXiaomaGameMode::OnChestOpened(EXiaomaItemType Reward, FIntPoint Cell, FString& OutMessage)
 {
     PushUndoSnapshot();
+    PlaySFX(TEXT("SFX_OpenChest"), false);
     GrantItemReward(Reward, TEXT("开启宝箱"));
 }
 
@@ -1514,6 +1642,7 @@ void AXiaomaGameMode::OnChestNotice(const FString& Message, bool bPositive)
 void AXiaomaGameMode::OnPickupCollected(EXiaomaItemType ItemType, FIntPoint Cell)
 {
     PushUndoSnapshot();
+    PlaySFX(TEXT("SFX_Pickup"), true);
     GrantItemReward(ItemType, TEXT("拾取道具"));
 }
 
@@ -1534,6 +1663,7 @@ void AXiaomaGameMode::OnPatrollerHitHerdsman(AXiaomaPatroller* Patroller)
     SyncBridgeOccupancy();
     // 被弹回起点本身就是惩罚，之前那几步不该还能按 Z 撤回来（四叶草抵挡时也一样）
     UndoHistory.Reset();
+    PlaySFX(TEXT("SFX_Caught"), false);
     LoseLife(TEXT("被捣蛋鬼撞到了，弹回起点并失去一条生命"));
     // 弹回起点不走 OnCellChanged（否则白算一步），所以高亮和 HUD 只能手动补：
     // 不补的话生命数字停在撞击前、高亮留在被撞那格，要等玩家迈出下一步才一起刷新
@@ -1618,7 +1748,7 @@ bool AXiaomaGameMode::TryPushBoxAtCell(FIntPoint BoxCell, FIntPoint StepDelta)
     // 推箱会改机关状态，先压快照：此时主角还在箱子后面，撤销能完整回到推之前
     PushUndoSnapshot();
     Box->MoveToCell(Target, Board->GetCellWorldLocation(Target));
-    PlayFeedback(TEXT("Place"));
+    PlaySFX(TEXT("SFX_PushBox"), true);
     RefreshPushPlates(true);
     bRoundDirty = true;
     if (GameWidget) GameWidget->Refresh();

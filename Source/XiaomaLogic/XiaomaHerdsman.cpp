@@ -13,9 +13,9 @@
 
 namespace
 {
-constexpr float CellStep = 112.f;
+constexpr float HerdsmanCellStep = 112.f;
 constexpr float BoardMinXY = -36.f;
-constexpr float BoardMaxXY = 5.f * CellStep + 36.f;
+constexpr float BoardMaxXY = 5.f * HerdsmanCellStep + 36.f;
 constexpr float HerdsmanPlaneZ = 52.f;
 /** 冰上滑行比走路快一点，读起来才像"打滑"，又不至于看不清自己停在哪 */
 constexpr float IceSpeedScale = 1.2f;
@@ -106,7 +106,7 @@ void AXiaomaHerdsman::BuildVisuals()
 
 FVector AXiaomaHerdsman::CellToWorld(FIntPoint Cell)
 {
-    return FVector((5 - Cell.Y) * CellStep, (5 - Cell.X) * CellStep, HerdsmanPlaneZ);
+    return FVector((5 - Cell.Y) * HerdsmanCellStep, (5 - Cell.X) * HerdsmanCellStep, HerdsmanPlaneZ);
 }
 
 bool AXiaomaHerdsman::IsBlockedAt(const FVector& Location) const
@@ -130,8 +130,8 @@ bool AXiaomaHerdsman::CanEnterOrPush(const FVector& TargetLocation, FIntPoint St
 
 FIntPoint AXiaomaHerdsman::WorldToRawCell(const FVector& Location)
 {
-    const int32 Row = FMath::Clamp(FMath::RoundToInt(5.f - Location.Y / CellStep), 0, 5);
-    const int32 Col = FMath::Clamp(FMath::RoundToInt(5.f - Location.X / CellStep), 0, 5);
+    const int32 Row = FMath::Clamp(FMath::RoundToInt(5.f - Location.Y / HerdsmanCellStep), 0, 5);
+    const int32 Col = FMath::Clamp(FMath::RoundToInt(5.f - Location.X / HerdsmanCellStep), 0, 5);
     return FIntPoint(Row, Col);
 }
 
@@ -191,7 +191,7 @@ void AXiaomaHerdsman::UpdateCurrentCell()
     const FVector CurrentCenter = CellToWorld(CurrentCell);
     const float Dx = FMath::Abs(Loc.X - CurrentCenter.X);
     const float Dy = FMath::Abs(Loc.Y - CurrentCenter.Y);
-    if (Dx > CellStep * 0.62f || Dy > CellStep * 0.62f)
+    if (Dx > HerdsmanCellStep * 0.62f || Dy > HerdsmanCellStep * 0.62f)
     {
         // 先记来路再赋值：广播期间各机关读 PreviousCell 拿到的都是"进入这一格之前"的位置
         PreviousCell = CurrentCell;
