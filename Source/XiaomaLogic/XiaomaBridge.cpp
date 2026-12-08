@@ -1,4 +1,5 @@
 #include "XiaomaBridge.h"
+#include "XiaomaFX.h"
 #include "XiaomaMaterials.h"
 
 #include "Components/SceneComponent.h"
@@ -22,9 +23,16 @@ const FColor PitInner(18, 14, 11);
 
 AXiaomaBridge::AXiaomaBridge()
 {
-    PrimaryActorTick.bCanEverTick = false;
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bStartWithTickEnabled = false;
     SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
     RootComponent = SceneRoot;
+
+    BridgeHeroMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BridgeHeroMesh"));
+    BridgeHeroMesh->SetupAttachment(SceneRoot);
+    BridgeHeroMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    BridgeHeroMesh->SetCastShadow(true);
+    BridgeHeroMesh->SetVisibility(false);
 
     // 完好的桥：三条横板，板间留缝，远看像一座小木桥
     const TCHAR* PlankNames[] = { TEXT("PlankA"), TEXT("PlankB"), TEXT("PlankC") };
@@ -85,6 +93,18 @@ void AXiaomaBridge::SetupBridge(const FIntPoint& InCell, const FVector& WorldLoc
     if (!Cube || !Cylinder)
     {
         return;
+    }
+
+    if (UStaticMesh* BridgeAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/WoodBridge.WoodBridge")))
+    {
+        if (BridgeHeroMesh)
+        {
+            BridgeHeroMesh->SetStaticMesh(BridgeAsset);
+            BridgeHeroMesh->SetRelativeLocation(FVector(0.f, 0.f, 4.f));
+            BridgeHeroMesh->SetRelativeRotation(FRotator(0.f, bRunsAlongColumns ? 0.f : 90.f, 0.f));
+            BridgeHeroMesh->SetRelativeScale3D(FVector(1.0f));
+            BridgeHeroMesh->SetVisibility(true);
+        }
     }
 
     // 板条垂直于行进方向：桥沿列铺（东西向）时板条长边朝南北
@@ -186,7 +206,35 @@ void AXiaomaBridge::Collapse()
         return;
     }
     bCollapsed = true;
+    bCollapsingAnim = true;
+    CollapseAnimTime = 0.28f;
+    SetActorTickEnabled(true);
+    AXiaomaParticleBurst::SpawnBurst(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 16.f),
+        FLinearColor(0.56f, 0.36f, 0.18f), 14, 0.11f, 130.f, 160.f, 420.f, 0.45f);
     RefreshVisuals();
+}
+
+void AXiaomaBridge::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (!bCollapsingAnim)
+    {
+        SetActorTickEnabled(false);
+        return;
+    }
+    CollapseAnimTime = FMath::Max(0.f, CollapseAnimTime - DeltaSeconds);
+    const float Alpha = 1.f - (CollapseAnimTime / 0.28f);
+    if (BridgeHeroMesh && BridgeHeroMesh->GetStaticMesh())
+    {
+        BridgeHeroMesh->SetRelativeLocation(FVector(0.f, 0.f, 4.f - 20.f * Alpha));
+        BridgeHeroMesh->SetRelativeRotation(FRotator(28.f * Alpha, bRunsAlongColumns ? 0.f : 90.f, 12.f * Alpha));
+    }
+    if (CollapseAnimTime <= 0.f)
+    {
+        bCollapsingAnim = false;
+        SetActorTickEnabled(false);
+        RefreshVisuals();
+    }
 }
 
 void AXiaomaBridge::SaveState(TArray<uint8>& Out) const
@@ -198,17 +246,30 @@ void AXiaomaBridge::SaveState(TArray<uint8>& Out) const
 void AXiaomaBridge::LoadState(const TArray<uint8>& In)
 {
     bCollapsed = In.Num() > 0 && In[0] != 0;
+    bCollapsingAnim = false;
+    CollapseAnimTime = 0.f;
     bHerdsmanOn = false;
+    SetActorTickEnabled(false);
     RefreshVisuals();
 }
 
 void AXiaomaBridge::RefreshVisuals()
 {
+    const bool bUseHero = BridgeHeroMesh && BridgeHeroMesh->GetStaticMesh() != nullptr;
+    if (BridgeHeroMesh)
+    {
+        if (!bCollapsingAnim)
+        {
+            BridgeHeroMesh->SetRelativeLocation(FVector(0.f, 0.f, 4.f));
+            BridgeHeroMesh->SetRelativeRotation(FRotator(0.f, bRunsAlongColumns ? 0.f : 90.f, 0.f));
+        }
+        BridgeHeroMesh->SetVisibility(bUseHero && (!bCollapsed || bCollapsingAnim));
+    }
     for (UStaticMeshComponent* Plank : PlankMeshes)
     {
         if (Plank)
         {
-            Plank->SetVisibility(!bCollapsed);
+            Plank->SetVisibility(!bUseHero && !bCollapsed);
         }
     }
     for (UStaticMeshComponent* Pit : PitMeshes)

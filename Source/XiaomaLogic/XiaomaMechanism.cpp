@@ -1,4 +1,5 @@
 #include "XiaomaMechanism.h"
+#include "XiaomaFX.h"
 #include "XiaomaMaterials.h"
 #include "XiaomaPalette.h"
 
@@ -74,7 +75,7 @@ AXiaomaMechanism::AXiaomaMechanism()
 
 AXiaomaChest::AXiaomaChest()
 {
-    PrimaryActorTick.bCanEverTick = false;
+    PrimaryActorTick.bCanEverTick = true;
     SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
     RootComponent = SceneRoot;
 
@@ -691,6 +692,10 @@ void AXiaomaChest::UnlockByMechanism()
     if (!IsStageComplete(StageIndex))
     {
         CompleteActiveStage();
+        if (IsUnlocked())
+        {
+            AXiaomaParticleBurst::SpawnChestSparkleFX(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 36.f));
+        }
     }
 }
 
@@ -732,7 +737,31 @@ void AXiaomaChest::TryClaim()
     OnChestOpened.ExecuteIfBound(Def.Reward, Def.Cell, DummyMsg);
     bClaiming = false;
     bClaimed = true;
+    AXiaomaParticleBurst::SpawnChestSparkleFX(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 36.f));
+    SetActorTickEnabled(false);
     RefreshVisuals();
+}
+
+void AXiaomaChest::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (bClaimed)
+    {
+        return;
+    }
+    BreathTime += DeltaSeconds;
+    SparkleAccum += DeltaSeconds;
+    if (SparkleAccum >= 2.5f)
+    {
+        SparkleAccum = 0.f;
+        AXiaomaParticleBurst::SpawnBurst(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 38.f),
+            FLinearColor(1.0f, 0.85f, 0.30f), 5, 0.08f, 55.f, 95.f, 180.f, 0.48f);
+    }
+    if (GemMesh && GemMesh->IsVisible())
+    {
+        const float Pulse = IsUnlocked() ? (0.16f + 0.025f * FMath::Sin(BreathTime * 5.0f)) : (0.16f + 0.01f * FMath::Sin(BreathTime * 2.5f));
+        GemMesh->SetRelativeScale3D(FVector(Pulse));
+    }
 }
 
 void AXiaomaChest::RefreshLineHint()
@@ -1109,6 +1138,7 @@ void AXiaomaPushBox::MoveToCell(const FIntPoint& InCell, const FVector& WorldLoc
     BoxCell = InCell;
     SlideTarget = WorldLocation;
     bSliding = true;
+    AXiaomaParticleBurst::SpawnFootstepDust(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 8.f));
 }
 
 void AXiaomaPushBox::Tick(float DeltaSeconds)

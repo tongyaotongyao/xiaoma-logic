@@ -88,6 +88,7 @@ private:
     TArray<float> StandbyHopTime;
     TArray<float> TileBaseZ;
     TArray<float> TileBounceTime;
+    TArray<float> MarkPopTime;
 
     int32 HighlightedCell = INDEX_NONE;
     int32 FlashIndex = INDEX_NONE;

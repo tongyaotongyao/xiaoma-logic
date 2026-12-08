@@ -1,4 +1,5 @@
 #include "XiaomaPickup.h"
+#include "XiaomaFX.h"
 #include "XiaomaMaterials.h"
 
 #include "Components/SceneComponent.h"
@@ -42,11 +43,21 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     UMaterialInstanceDynamic* BodyMat = UMaterialInstanceDynamic::Create(BaseMat, this);
     UMaterialInstanceDynamic* AccentMat = UMaterialInstanceDynamic::Create(BaseMat, this);
 
-    BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, 28.f));
+    BaseHoverZ = 28.f;
+    BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
     BodyMesh->SetRelativeRotation(FRotator::ZeroRotator);
 
     if (Def.Type == EXiaomaItemType::Apple)
     {
+        if (UStaticMesh* AppleMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/Apple.Apple")))
+        {
+            BaseHoverZ = 14.f;
+            BodyMesh->SetStaticMesh(AppleMesh);
+            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
+            BodyMesh->SetRelativeScale3D(FVector(0.65f));
+            AccentMesh->SetVisibility(false);
+            return;
+        }
         BodyMesh->SetStaticMesh(Sphere);
         BodyMesh->SetRelativeScale3D(FVector(0.24f, 0.24f, 0.22f));
         BodyMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(FColor(225, 62, 62)));
@@ -60,8 +71,9 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     {
         if (UStaticMesh* CarrotMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Quaternius/Props/Carrot.Carrot")))
         {
+            BaseHoverZ = 30.f;
             BodyMesh->SetStaticMesh(CarrotMesh);
-            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, 30.f));
+            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
             BodyMesh->SetRelativeRotation(FRotator(20.f, 0.f, 0.f));
             BodyMesh->SetRelativeScale3D(FVector(1.35f));
             AccentMesh->SetVisibility(false);
@@ -81,8 +93,9 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     {
         if (UStaticMesh* CloverMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Quaternius/Nature/Clover_1.Clover_1")))
         {
+            BaseHoverZ = 12.f;
             BodyMesh->SetStaticMesh(CloverMesh);
-            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, 12.f));
+            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
             BodyMesh->SetRelativeScale3D(FVector(0.48f));
             AccentMesh->SetVisibility(false);
             return;
@@ -98,6 +111,15 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     }
     else
     {
+        if (UStaticMesh* StarMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/HintStar.HintStar")))
+        {
+            BaseHoverZ = 18.f;
+            BodyMesh->SetStaticMesh(StarMesh);
+            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
+            BodyMesh->SetRelativeScale3D(FVector(0.82f));
+            AccentMesh->SetVisibility(false);
+            return;
+        }
         BodyMesh->SetStaticMesh(Sphere);
         BodyMesh->SetRelativeScale3D(FVector(0.24f));
         BodyMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(FColor(255, 215, 70)));
@@ -123,6 +145,13 @@ void AXiaomaPickup::OnHerdsmanEnterCell(FIntPoint Cell)
 {
     if (!bCollected && !bCollecting && Cell == Def.Cell)
     {
+        FLinearColor SparkColor(1.0f, 0.85f, 0.25f);
+        if (Def.Type == EXiaomaItemType::Apple) SparkColor = FLinearColor(0.95f, 0.25f, 0.25f);
+        else if (Def.Type == EXiaomaItemType::Carrot) SparkColor = FLinearColor(0.98f, 0.55f, 0.16f);
+        else if (Def.Type == EXiaomaItemType::Clover) SparkColor = FLinearColor(0.30f, 0.86f, 0.45f);
+        AXiaomaParticleBurst::SpawnBurst(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, BaseHoverZ + 12.f),
+            SparkColor, 16, 0.10f, 145.f, 180.f, 360.f, 0.48f);
+
         // 先通知、后置位：GameMode 在回调里拍撤销快照，快照必须记成“还没捡”。
         // 反过来做的话，撤销会把奖励退回去、道具却已经消失，等于白吃一件道具。
         bCollecting = true;
@@ -140,7 +169,7 @@ void AXiaomaPickup::Tick(float DeltaSeconds)
         return;
     }
     ElapsedTime += DeltaSeconds;
-    const float BobZ = 28.f + 5.f * FMath::Sin(ElapsedTime * 3.2f);
+    const float BobZ = BaseHoverZ + 5.f * FMath::Sin(ElapsedTime * 3.2f);
     BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BobZ));
     AddActorLocalRotation(FRotator(0.f, 75.f * DeltaSeconds, 0.f));
 }

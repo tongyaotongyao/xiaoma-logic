@@ -35,6 +35,7 @@ public:
     virtual void OnHerdsmanEnterCell(FIntPoint Cell) override;
     virtual void SaveState(TArray<uint8>& Out) const override;
     virtual void LoadState(const TArray<uint8>& In) override;
+    virtual void Tick(float DeltaSeconds) override;
 
     /**
      * 撤销/读档/挨撞弹回都会直接搬运主角而不广播"进入新格"，
@@ -65,9 +66,14 @@ private:
     /** 上桥前站的格（撤销塌陷时主角退回这里）；没记录时退回桥格本身 */
     FIntPoint ApproachCell = FIntPoint::ZeroValue;
     bool bCollapsed = false;
+    bool bCollapsingAnim = false;
+    float CollapseAnimTime = 0.f;
     /** 主角此刻是否正踩在桥格上；为真时一旦离开就塌 */
     bool bHerdsmanOn = false;
     bool bRunsAlongColumns = false;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> BridgeHeroMesh;
 
     FXiaomaBridgeSteppedDelegate OnStepped;
     FXiaomaBridgeCollapsingDelegate OnCollapsing;

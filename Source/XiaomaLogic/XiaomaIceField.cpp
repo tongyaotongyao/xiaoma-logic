@@ -42,8 +42,12 @@ UStaticMeshComponent* AXiaomaIceField::AddPart(const TCHAR* BaseName, UStaticMes
     Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Comp->SetCastShadow(false);
 
-    UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
-    if (BaseMat)
+    UMaterialInterface* IceMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_XiaomaIce.M_XiaomaIce"));
+    if (IceMat && Colour == IceBlue)
+    {
+        Comp->SetMaterial(0, IceMat);
+    }
+    else if (UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase())
     {
         UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(BaseMat, this);
         Mat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Colour));

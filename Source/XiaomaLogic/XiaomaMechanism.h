@@ -147,6 +147,7 @@ public:
     virtual bool TryInteract(FIntPoint Cell) override;
     virtual void SaveState(TArray<uint8>& Out) const override;
     virtual void LoadState(const TArray<uint8>& In) override;
+    virtual void Tick(float DeltaSeconds) override;
 
 private:
     /** 一段谜题完成所需的最大进度值（符文=个数、石碑=2 即挖出、其余=1） */
@@ -193,6 +194,8 @@ private:
 
     bool bChestAnimInitialized = false;
     bool bChestOpenedAnim = false;
+    float SparkleAccum = 0.f;
+    float BreathTime = 0.f;
 
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> GemMesh;

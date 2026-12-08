@@ -1,6 +1,7 @@
 #include "XiaomaGate.h"
 
 #include "XiaomaBoardActor.h"
+#include "XiaomaFX.h"
 #include "XiaomaMaterials.h"
 #include "XiaomaPalette.h"
 
@@ -39,7 +40,8 @@ FColor Shade(const FColor& Colour, float Factor)
 
 AXiaomaGate::AXiaomaGate()
 {
-    PrimaryActorTick.bCanEverTick = false;
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bStartWithTickEnabled = false;
     SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
     RootComponent = SceneRoot;
 }
@@ -142,6 +144,11 @@ void AXiaomaGate::SetupGate(const FXiaomaGateDef& InDef, const TArray<FIntPoint>
                 FVector(0.10f, 0.10f, PostHeight / 100.f), WoodDark));
         }
     }
+    RailBaseLocations.Reset();
+    for (UStaticMeshComponent* Rail : RailMeshes)
+    {
+        RailBaseLocations.Add(Rail ? Rail->GetRelativeLocation() : FVector::ZeroVector);
+    }
 
     // 开关：贴地底座 + 一颗可以踩下去的圆柱按钮，颜色就是它守着的色区
     SwitchPadCenter = InBoard->GetCellWorldLocation(SwitchCell) - GetActorLocation();
@@ -178,7 +185,37 @@ void AXiaomaGate::Open()
         return;
     }
     bOpen = true;
+    bOpeningAnim = true;
+    OpenAnimTime = 0.30f;
+    SetActorTickEnabled(true);
+    AXiaomaParticleBurst::SpawnBurst(GetWorld(), GetActorLocation() + SwitchPadCenter + FVector(0.f, 0.f, 16.f),
+        FLinearColor(SwitchColour), 12, 0.09f, 110.f, 140.f, 340.f, 0.42f);
     RefreshVisuals();
+}
+
+void AXiaomaGate::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (!bOpeningAnim)
+    {
+        SetActorTickEnabled(false);
+        return;
+    }
+    OpenAnimTime = FMath::Max(0.f, OpenAnimTime - DeltaSeconds);
+    const float Alpha = 1.f - (OpenAnimTime / 0.30f);
+    for (int32 i = 0; i < RailMeshes.Num(); ++i)
+    {
+        if (RailMeshes[i] && RailBaseLocations.IsValidIndex(i))
+        {
+            RailMeshes[i]->SetRelativeLocation(RailBaseLocations[i] - FVector(0.f, 0.f, 34.f * Alpha));
+        }
+    }
+    if (OpenAnimTime <= 0.f)
+    {
+        bOpeningAnim = false;
+        SetActorTickEnabled(false);
+        RefreshVisuals();
+    }
 }
 
 void AXiaomaGate::ForceOpen()
@@ -195,17 +232,24 @@ void AXiaomaGate::SaveState(TArray<uint8>& Out) const
 void AXiaomaGate::LoadState(const TArray<uint8>& In)
 {
     bOpen = In.Num() > 0 && In[0] != 0;
+    bOpeningAnim = false;
+    OpenAnimTime = 0.f;
+    SetActorTickEnabled(false);
     RefreshVisuals();
 }
 
 void AXiaomaGate::RefreshVisuals()
 {
-    // 开门就把栏杆藏起来：矮栏杆已经"落进地里"，只剩踏板变暗作为走过的痕迹
-    for (UStaticMeshComponent* Rail : RailMeshes)
+    // 开门动画期间平滑沉入地面，完成后再隐藏
+    for (int32 i = 0; i < RailMeshes.Num(); ++i)
     {
-        if (Rail)
+        if (UStaticMeshComponent* Rail = RailMeshes[i])
         {
-            Rail->SetVisibility(!bOpen);
+            if (!bOpeningAnim && RailBaseLocations.IsValidIndex(i))
+            {
+                Rail->SetRelativeLocation(RailBaseLocations[i]);
+            }
+            Rail->SetVisibility(!bOpen || bOpeningAnim);
         }
     }
     if (SwitchButton)

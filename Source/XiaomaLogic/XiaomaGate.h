@@ -38,6 +38,7 @@ public:
     virtual void OnHerdsmanEnterCell(FIntPoint Cell) override;
     virtual void SaveState(TArray<uint8>& Out) const override;
     virtual void LoadState(const TArray<uint8>& In) override;
+    virtual void Tick(float DeltaSeconds) override;
 
     /**
      * 存档/撤销兜底用：直接开门，不广播委托、不压快照。
@@ -62,6 +63,9 @@ private:
     FIntPoint SwitchCell = FIntPoint(-1, -1);
     TSet<FIntPoint> RegionCells;
     bool bOpen = false;
+    bool bOpeningAnim = false;
+    float OpenAnimTime = 0.f;
+    TArray<FVector> RailBaseLocations;
     /** 开关踏板的世界位置（相对本 actor），RefreshVisuals 要靠它重算按钮高度 */
     FVector SwitchPadCenter = FVector::ZeroVector;
     /** 按钮的原色：按下之后按这个颜色压暗，而不是一律变灰 */

@@ -180,6 +180,7 @@ void AXiaomaBoardActor::BuildBoard(const FXiaomaLevel& Level)
     StandbyRejectTime.Init(0.f, 6);
     StandbyHopTime.Init(0.f, 6);
     TileBounceTime.Init(0.f, Tiles.Num());
+    MarkPopTime.Init(0.f, Tiles.Num());
     SetActorTickEnabled(true);
 }
 
@@ -242,8 +243,15 @@ void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uin
             HopTime[Index] = 0.f;
         }
         SetPonyVisible(Ponies[Index], bShowPony);
-        MarkStrokesA[Index]->SetVisibility(Cells[Index] == 1);
-        MarkStrokesB[Index]->SetVisibility(Cells[Index] == 1);
+        const bool bWasMarked = MarkStrokesA[Index]->IsVisible();
+        const bool bWantMark = (Cells[Index] == 1);
+        if (bWantMark && !bWasMarked && MarkPopTime.IsValidIndex(Index))
+        {
+            MarkPopTime[Index] = 0.18f;
+            SetActorTickEnabled(true);
+        }
+        MarkStrokesA[Index]->SetVisibility(bWantMark);
+        MarkStrokesB[Index]->SetVisibility(bWantMark);
     }
 
     // 同步待命区 6 匹小马的站位与飞入/请回动画
@@ -481,6 +489,14 @@ void AXiaomaBoardActor::Tick(float DeltaSeconds)
             const float RestZ = TileBaseZ.IsValidIndex(Idx) ? TileBaseZ[Idx] : 0.f;
             const FVector Cur = Tiles[Idx]->GetRelativeLocation();
             Tiles[Idx]->SetRelativeLocation(FVector(Cur.X, Cur.Y, RestZ + (Idx == HighlightedCell ? 5.f : 0.f) + Dip));
+        }
+        if (MarkPopTime.IsValidIndex(Idx) && MarkPopTime[Idx] > 0.f && MarkStrokesA.IsValidIndex(Idx) && MarkStrokesB.IsValidIndex(Idx))
+        {
+            MarkPopTime[Idx] = FMath::Max(0.f, MarkPopTime[Idx] - DeltaSeconds);
+            const float T = 1.f - (MarkPopTime[Idx] / 0.18f);
+            const float Pop = (T < 0.7f) ? FMath::Lerp(0.2f, 1.18f, T / 0.7f) : FMath::Lerp(1.18f, 1.0f, (T - 0.7f) / 0.3f);
+            MarkStrokesA[Idx]->SetRelativeScale3D(FVector(0.76f * Pop, 0.08f * Pop, 0.02f));
+            MarkStrokesB[Idx]->SetRelativeScale3D(FVector(0.76f * Pop, 0.08f * Pop, 0.02f));
         }
     }
 
