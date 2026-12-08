@@ -308,6 +308,11 @@ void AXiaomaGameMode::BeginPlay()
 void AXiaomaGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     RestoreTimeDilation();
+    GetWorldTimerManager().ClearTimer(IntroCamTimerHandle);
+    if (Board)
+    {
+        Board->SkipIntroSequence();
+    }
     // 直接关窗口时不会有暂停/回菜单，只能在这里补一次落盘；没脏就不重复写
     if (Screen == EXiaomaScreen::Playing && Progress && Progress->bHasActiveRound && bRoundDirty)
     {
@@ -416,7 +421,6 @@ void AXiaomaGameMode::SetMasterVolume(float Value)
     if (!Progress) return;
     Progress->MasterVolume = FMath::Clamp(Value, 0.0f, 1.0f);
     ApplyAudioVolumes();
-    SaveProgress();
 }
 
 float AXiaomaGameMode::GetMusicVolume() const
@@ -429,7 +433,6 @@ void AXiaomaGameMode::SetMusicVolume(float Value)
     if (!Progress) return;
     Progress->MusicVolume = FMath::Clamp(Value, 0.0f, 1.0f);
     ApplyAudioVolumes();
-    SaveProgress();
 }
 
 float AXiaomaGameMode::GetSfxVolume() const
@@ -442,7 +445,6 @@ void AXiaomaGameMode::SetSfxVolume(float Value)
     if (!Progress) return;
     Progress->SfxVolume = FMath::Clamp(Value, 0.0f, 1.0f);
     ApplyAudioVolumes();
-    SaveProgress();
 }
 
 float AXiaomaGameMode::GetAmbientVolume() const
@@ -455,6 +457,10 @@ void AXiaomaGameMode::SetAmbientVolume(float Value)
     if (!Progress) return;
     Progress->AmbientVolume = FMath::Clamp(Value, 0.0f, 1.0f);
     ApplyAudioVolumes();
+}
+
+void AXiaomaGameMode::SaveSettingsNow()
+{
     SaveProgress();
 }
 
@@ -989,6 +995,7 @@ void AXiaomaGameMode::ShowSettings()
 void AXiaomaGameMode::CloseSettings()
 {
     PendingRebind = EXiaomaBindAction::None;
+    SaveProgress();
     SetScreen(ReturnFromSettingsScreen == EXiaomaScreen::Paused ? EXiaomaScreen::Paused : EXiaomaScreen::Menu);
 }
 bool AXiaomaGameMode::IsFullscreen() const
@@ -1265,7 +1272,14 @@ void AXiaomaGameMode::StartLevel(int32 LevelNumber)
     // 存档若留下"人在围栏里、门却关着"的组合，这里直接开门，别让人卡死
     EnsureGateConsistency();
 
-    StatusMessage = TEXT("WASD 移动，E 打开召唤轮盘或开箱，F 标记排除，Tab 看全局");
+    const FString KeyE = GetKeyForAction(EXiaomaBindAction::Interact).GetDisplayName().ToString();
+    const FString KeyF = GetKeyForAction(EXiaomaBindAction::Mark).GetDisplayName().ToString();
+    const FString KeyTab = GetKeyForAction(EXiaomaBindAction::Overview).GetDisplayName().ToString();
+    const TCHAR* InteractHint = (GetSummonMode() != EXiaomaSummonMode::HoldWheel && GetSummonMode() != EXiaomaSummonMode::ToggleWheel)
+        ? TEXT("召唤/请回小马或开箱")
+        : TEXT("打开召唤轮盘或开箱");
+    StatusMessage = FString::Printf(TEXT("WASD 移动，%s %s，%s 标记排除，%s 看全局"),
+        *KeyE, InteractHint, *KeyF, *KeyTab);
     BoardInputReadyAt = FPlatformTime::Seconds() + 0.25;
     SetScreen(EXiaomaScreen::Playing);
     RefreshBoardAndUI();
@@ -1400,6 +1414,7 @@ void AXiaomaGameMode::OnBridgeCollapsing(AXiaomaBridge* Bridge)
             Snap.StepCount = FMath::Max(0, Snap.StepCount - 2);
         }
     }
+    PlaySFX(TEXT("SFX_PushBox"), true);
     StatusMessage = TEXT("木桥塌了（按 Z 可以回到过桥前）");
 }
 
@@ -1443,6 +1458,7 @@ void AXiaomaGameMode::OnGateOpened(AXiaomaGate* Gate)
             Snap.StepCount = FMath::Max(0, Snap.StepCount - 1);
         }
     }
+    PlaySFX(TEXT("SFX_OpenChest"), true);
     StatusMessage = TEXT("围栏打开了，这个色区现在可以进去（按 Z 可以回到踩开关之前）");
     if (GameWidget)
     {
@@ -1706,6 +1722,7 @@ void AXiaomaGameMode::OnWheelRecall()
     {
         PushUndoSnapshot();
         Cells[Idx] = 0;
+        PlaySFX(TEXT("SFX_UIClick"), true);
         StatusMessage = TEXT("已请回小马到待命区");
         NotifyMechanismsBoardChanged();
         RefreshBoardAndUI();
@@ -1727,6 +1744,7 @@ void AXiaomaGameMode::ToggleMarkAtCurrentCell()
     }
     PushUndoSnapshot();
     Cells[Idx] = Cells[Idx] == 1 ? 0 : 1;
+    PlaySFX(TEXT("SFX_Step"), true);
     StatusMessage = Cells[Idx] == 1 ? TEXT("已放置 X 排除标记") : TEXT("已清除 X 排除标记");
     // 捣蛋鬼要立刻知道标记变了：X 对它是路障
     NotifyMechanismsBoardChanged();
@@ -1854,7 +1872,6 @@ void AXiaomaGameMode::GrantItemReward(EXiaomaItemType ItemType, const TCHAR* Sou
         StatusMessage = FString::Printf(TEXT("%s：获得四叶草，可抵挡下一次扣命"), SourceLabel);
         break;
     }
-    PlayFeedback(TEXT("Place"));
     if (GameWidget)
     {
         GameWidget->Refresh();
@@ -2097,6 +2114,7 @@ void AXiaomaGameMode::Undo()
         CloseSummonWheel();
     }
     const FXiaomaUndoSnapshot Snap = UndoHistory.Pop();
+    PlaySFX(TEXT("SFX_UIClick"), true);
     Cells = Snap.Cells;
     StepCount = Snap.StepCount;
     CurrentLives = Snap.Lives;
@@ -2223,6 +2241,10 @@ void AXiaomaGameMode::SubmitAnswer()
 
 void AXiaomaGameMode::RestartLevel()
 {
+    if (Screen != EXiaomaScreen::Playing || bOverviewToggleState || bWheelOpen)
+    {
+        return;
+    }
     RestoreTimeDilation();
     if (Herdsman)
     {

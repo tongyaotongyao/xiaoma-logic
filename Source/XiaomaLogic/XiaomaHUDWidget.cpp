@@ -218,6 +218,7 @@ void UXiaomaHUDWidget::AddVolumeRow(UVerticalBox* Parent, const FString& Title, 
         AmbientVolLabel = PctLbl;
         Slider->OnValueChanged.AddDynamic(this, &UXiaomaHUDWidget::OnAmbientVolChanged);
     }
+    Slider->OnMouseCaptureEnd.AddDynamic(this, &UXiaomaHUDWidget::OnVolumeSliderReleased);
 
     UVerticalBoxSlot* RowSlot = Parent->AddChildToVerticalBox(Row);
     RowSlot->SetPadding(FMargin(2.f, 3.f));
@@ -335,15 +336,15 @@ void UXiaomaHUDWidget::BuildMenu(UCanvasPanel* Root)
 
 void UXiaomaHUDWidget::BuildLevelSelect(UCanvasPanel* Root)
 {
-    UVerticalBox* Panel = MakePanel(Root, FVector2D::ZeroVector, FVector2D(490.f, 422.f),
+    UVerticalBox* Panel = MakeWoodBoardPanel(Root, FVector2D::ZeroVector, FVector2D(540.f, 470.f),
         FVector2D(0.5f), FVector2D(0.5f));
-    AddText(Panel, TEXT("选择关卡"), 34, Green);
+    AddText(Panel, TEXT("选择关卡"), 32, Green);
     UUniformGridPanel* Grid = WidgetTree->ConstructWidget<UUniformGridPanel>();
     Grid->SetSlotPadding(FMargin(4.f));
-    Grid->SetMinDesiredSlotWidth(74.f);
-    Grid->SetMinDesiredSlotHeight(46.f);
+    Grid->SetMinDesiredSlotWidth(86.f);
+    Grid->SetMinDesiredSlotHeight(48.f);
     UVerticalBoxSlot* GridSlot = Panel->AddChildToVerticalBox(Grid);
-    GridSlot->SetPadding(FMargin(0.f, 12.f));
+    GridSlot->SetPadding(FMargin(0.f, 10.f));
     for (int32 Number = 1; Number <= 25; ++Number)
     {
         UXiaomaLevelButton* Button = WidgetTree->ConstructWidget<UXiaomaLevelButton>();
@@ -352,12 +353,28 @@ void UXiaomaHUDWidget::BuildLevelSelect(UCanvasPanel* Root)
         Button->SetIsEnabled(Game.IsValid() && Number <= Game->GetUnlockedLevel());
         const bool bUnlocked = Button->GetIsEnabled();
         StyleButton(*Button, bUnlocked);
+        const int32 Stars = Game.IsValid() ? Game->GetLevelStars(Number) : 0;
+        FString StarStr;
+        if (Stars > 0)
+        {
+            for (int32 s = 0; s < 3; ++s)
+            {
+                StarStr += (s < Stars) ? TEXT("★") : TEXT("☆");
+            }
+        }
         UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
         Label->SetJustification(ETextJustify::Center);
-        Label->SetText(FText::FromString(FString::Printf(TEXT("%02d  %s"), Number,
-            Game.IsValid() && Game->GetLevelStars(Number) > 0 ? TEXT("★") : TEXT(""))));
+        FSlateFontInfo F = Label->GetFont();
+        F.Size = 15;
+        Label->SetFont(F);
+        Label->SetText(FText::FromString(StarStr.IsEmpty()
+            ? FString::Printf(TEXT("%02d"), Number)
+            : FString::Printf(TEXT("%02d %s"), Number, *StarStr)));
         Label->SetColorAndOpacity(FSlateColor(bUnlocked ? Paper : Muted));
         Button->AddChild(Label);
+        Button->OnHovered.AddDynamic(this, &UXiaomaHUDWidget::OnUIHoverAudio);
+        Button->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnUIClickAudio);
+        AnimatedButtons.Add(Button);
         Button->BindLevel();
         Grid->AddChildToUniformGrid(Button, (Number - 1) / 5, (Number - 1) % 5);
     }
@@ -411,10 +428,6 @@ void UXiaomaHUDWidget::BuildSettings(UCanvasPanel* Root)
     const TCHAR* SText = SMode == EXiaomaSummonMode::HoldWheel ? TEXT("召唤方式：长按轮盘（松手确认）")
         : (SMode == EXiaomaSummonMode::ToggleWheel ? TEXT("召唤方式：点击切换轮盘") : TEXT("召唤方式：直接放当前色"));
     AddButton(Panel, SText)->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnCycleSummonMode);
-
-    const EXiaomaTabCameraMode CMode = Game.IsValid() ? Game->GetTabCameraMode() : EXiaomaTabCameraMode::Toggle;
-    AddButton(Panel, CMode == EXiaomaTabCameraMode::Toggle ? TEXT("视角切换：按一下切换") : TEXT("视角切换：按住看全局"))
-        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnCycleTabCameraMode);
 
     AddText(Panel, TEXT("键位设置（点击后按键盘修改）"), 15, Gold);
     const EXiaomaBindAction Pending = Game.IsValid() ? Game->GetPendingRebind() : EXiaomaBindAction::None;
@@ -648,7 +661,6 @@ void UXiaomaHUDWidget::OnSettings() { if (Game.IsValid()) Game->ShowSettings(); 
 void UXiaomaHUDWidget::OnCloseSettings() { if (Game.IsValid()) Game->CloseSettings(); }
 void UXiaomaHUDWidget::OnToggleFullscreen() { if (Game.IsValid()) Game->ToggleFullscreen(); }
 void UXiaomaHUDWidget::OnCycleSummonMode() { if (Game.IsValid()) Game->CycleSummonMode(); }
-void UXiaomaHUDWidget::OnCycleTabCameraMode() { if (Game.IsValid()) Game->CycleTabCameraMode(); }
 void UXiaomaHUDWidget::OnCycleQualityPreset() { if (Game.IsValid()) Game->CycleQualityPreset(); }
 void UXiaomaHUDWidget::OnRebindInteract() { if (Game.IsValid()) Game->StartRebind(EXiaomaBindAction::Interact); }
 void UXiaomaHUDWidget::OnRebindMark() { if (Game.IsValid()) Game->StartRebind(EXiaomaBindAction::Mark); }
@@ -678,6 +690,10 @@ void UXiaomaHUDWidget::OnAmbientVolChanged(float Value)
 {
     if (Game.IsValid()) Game->SetAmbientVolume(Value);
     if (AmbientVolLabel.IsValid()) AmbientVolLabel->SetText(FText::FromString(FString::Printf(TEXT("%3d%%"), FMath::RoundToInt(Value * 100.f))));
+}
+void UXiaomaHUDWidget::OnVolumeSliderReleased()
+{
+    if (Game.IsValid()) Game->SaveSettingsNow();
 }
 void UXiaomaHUDWidget::OnQuit()
 {

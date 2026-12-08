@@ -126,6 +126,7 @@ public:
     void SetSfxVolume(float Value);
     float GetAmbientVolume() const;
     void SetAmbientVolume(float Value);
+    void SaveSettingsNow();
     int32 GetQualityPreset() const;
     void CycleQualityPreset();
     void ApplyQualityPreset(int32 Preset);

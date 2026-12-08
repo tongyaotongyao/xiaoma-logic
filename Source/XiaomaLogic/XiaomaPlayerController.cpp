@@ -59,11 +59,24 @@ bool AXiaomaPlayerController::InputKey(const FInputKeyParams& Params)
 
         if (Game->GetScreen() == EXiaomaScreen::Playing)
         {
+            if (Params.Event == IE_Released)
+            {
+                HeldActionKeys.Remove(Params.Key);
+            }
+            auto IsFirstPress = [this, &Params]() -> bool
+            {
+                if (Params.Event == IE_Repeat) return false;
+                if (Params.Event != IE_Pressed) return false;
+                if (HeldActionKeys.Contains(Params.Key)) return false;
+                HeldActionKeys.Add(Params.Key);
+                return true;
+            };
+
             if (Params.Key == Game->GetKeyForAction(EXiaomaBindAction::Overview))
             {
-                if (Params.Event == IE_Pressed)
+                if (Params.Event == IE_Pressed || Params.Event == IE_Repeat)
                 {
-                    Game->OverviewPressed();
+                    if (IsFirstPress()) Game->OverviewPressed();
                     return true;
                 }
                 if (Params.Event == IE_Released)
@@ -78,9 +91,9 @@ bool AXiaomaPlayerController::InputKey(const FInputKeyParams& Params)
             }
             if (Params.Key == Game->GetKeyForAction(EXiaomaBindAction::Interact))
             {
-                if (Params.Event == IE_Pressed)
+                if (Params.Event == IE_Pressed || Params.Event == IE_Repeat)
                 {
-                    Game->InteractPressed();
+                    if (IsFirstPress()) Game->InteractPressed();
                     return true;
                 }
                 if (Params.Event == IE_Released)
@@ -89,21 +102,21 @@ bool AXiaomaPlayerController::InputKey(const FInputKeyParams& Params)
                     return true;
                 }
             }
-            else if (Params.Event == IE_Pressed)
+            else if (Params.Event == IE_Pressed || Params.Event == IE_Repeat)
             {
                 if (Params.Key == Game->GetKeyForAction(EXiaomaBindAction::Mark))
                 {
-                    Game->ToggleMarkAtCurrentCell();
+                    if (IsFirstPress()) Game->ToggleMarkAtCurrentCell();
                     return true;
                 }
                 if (Params.Key == Game->GetKeyForAction(EXiaomaBindAction::Hint))
                 {
-                    Game->UseHint();
+                    if (IsFirstPress()) Game->UseHint();
                     return true;
                 }
                 if (Params.Key == Game->GetKeyForAction(EXiaomaBindAction::Undo))
                 {
-                    Game->Undo();
+                    if (IsFirstPress()) Game->Undo();
                     return true;
                 }
             }
@@ -164,7 +177,13 @@ void AXiaomaPlayerController::OnRightClick()
 
 void AXiaomaPlayerController::Restart()
 {
-    if (AXiaomaGameMode* Game = Cast<AXiaomaGameMode>(UGameplayStatics::GetGameMode(this))) Game->RestartLevel();
+    if (AXiaomaGameMode* Game = Cast<AXiaomaGameMode>(UGameplayStatics::GetGameMode(this)))
+    {
+        if (Game->GetScreen() == EXiaomaScreen::Playing && !Game->IsOverviewActive() && !Game->IsSummonWheelOpen())
+        {
+            Game->RestartLevel();
+        }
+    }
 }
 void AXiaomaPlayerController::Submit()
 {

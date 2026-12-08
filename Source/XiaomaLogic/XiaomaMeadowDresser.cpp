@@ -440,36 +440,12 @@ void AXiaomaMeadowDresser::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     WindAccum += DeltaSeconds;
-    if (WindAccum < 0.033f) // ~30Hz 波浪风动
+    if (WindAccum < 0.033f) // ~30Hz 环境光点与蝴蝶动效（植被风动已迁至 GPU WPO）
     {
         return;
     }
     WindAccum = 0.f;
     const float Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
-
-    for (FWindGroup& Group : WindGroups)
-    {
-        if (!Group.ISMC)
-        {
-            continue;
-        }
-        const int32 Count = Group.BaseTransforms.Num();
-        TArray<FTransform> Updated;
-        Updated.SetNumUninitialized(Count);
-        for (int32 i = 0; i < Count; ++i)
-        {
-            const FTransform& Base = Group.BaseTransforms[i];
-            const FVector Loc = Base.GetLocation();
-            const float Phase = Time * 2.1f + (Loc.X + Loc.Y) * 0.014f;
-            const float SwayA = FMath::Sin(Phase) * Group.AmplitudeDeg;
-            const float SwayB = FMath::Cos(Phase * 0.77f) * (Group.AmplitudeDeg * 0.6f);
-            FRotator Rot = Base.Rotator();
-            Rot.Pitch += SwayA;
-            Rot.Roll += SwayB;
-            Updated[i] = FTransform(Rot, Loc, Base.GetScale3D());
-        }
-        Group.ISMC->BatchUpdateInstancesTransforms(0, Updated, false, true, false);
-    }
 
     // 花粉光点缓慢漂浮
     if (PollenISMC && PollenBases.Num() > 0)
@@ -534,5 +510,5 @@ void AXiaomaMeadowDresser::ApplyQualityPreset(int32 Preset)
     {
         PollenISMC->SetVisibility(!bLow, false);
     }
-    SetActorTickEnabled(!bLow);
+    SetActorTickEnabled(true);
 }

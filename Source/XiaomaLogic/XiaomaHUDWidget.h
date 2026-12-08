@@ -68,7 +68,6 @@ private:
     UFUNCTION() void OnCloseSettings();
     UFUNCTION() void OnToggleFullscreen();
     UFUNCTION() void OnCycleSummonMode();
-    UFUNCTION() void OnCycleTabCameraMode();
     UFUNCTION() void OnCycleQualityPreset();
     UFUNCTION() void OnRebindInteract();
     UFUNCTION() void OnRebindMark();
@@ -84,6 +83,7 @@ private:
     UFUNCTION() void OnMusicVolChanged(float Value);
     UFUNCTION() void OnSfxVolChanged(float Value);
     UFUNCTION() void OnAmbientVolChanged(float Value);
+    UFUNCTION() void OnVolumeSliderReleased();
 
     TWeakObjectPtr<UTextBlock> MasterVolLabel;
     TWeakObjectPtr<UTextBlock> MusicVolLabel;

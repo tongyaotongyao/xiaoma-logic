@@ -24,4 +24,5 @@ private:
     void Restart();
     void Submit();
     void Escape();
+    TSet<FKey> HeldActionKeys;
 };
