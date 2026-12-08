@@ -8,7 +8,9 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **植物与环境** | Stylized Nature MegaKit (`Quaternius`) | Quaternius (https://quaternius.com / Poly Pizza) | CC0 1.0 | 风格化树干与双层簇叶树 (`QTree_1..3`)、灌木 (`QBush`)、花丛、短草叶簇、三叶草与蕨类 (`/Game/Vendor/Quaternius`) |
 | **牧场建筑与道具** | Farm Village / Medieval Village MegaKit | Quaternius | CC0 1.0 | 主体农舍、木栅栏、水井、木推车、木桶、干草垛、石板路径 (`/Game/Vendor/FarmVillage`) |
+| **角色与小怪骨骼** | KayKit Adventurers 2.0 (`Ranger`) & Character Pack: Skeletons 1.0 (`Skeleton_Rogue`) + `Rig_Medium` 动画集 | Kay Lousberg (https://kaylousberg.com) | CC0 1.0 | 主角骨骼与动作、捣蛋鬼骨骼与动作 (`/Game/Characters`) |
 | **幻想与通用道具** | KayKit Dungeon / Medieval / Nature Packs | Kay Lousberg (https://kaylousberg.com) | CC0 1.0 | 宝箱、木箱、部分石块与辅助装饰 (`/Game/Vendor/KayKit`) |
+| **程序化网格与冰面材质** | 自研 Python 生成网格 (`Apple`, `HintStar`, `WoodBridge`) 与 `M_XiaomaIce` | 本项目原创生成 (`Tools/build_and_import_props.py`) | CC0 / MIT | 3D 苹果、五角星、木桥板与冰面半透白霜材质 (`/Game/Props`, `/Game/Materials`) |
 | **角色模型** | Ultimate Stylized Character Pack | Quaternius | CC0 1.0 | 草帽小人主角模型 (`/Game/Vendor/Characters`) |
 | **写实高精度草地纹理** | `Grass_005` / `Stylized_Grass` PBR Textures | Poly Haven (https://polyhaven.com) | CC0 1.0 | 地面 PBR 漫反射、法线与粗糙度贴图，以及高密草叶簇纹理 (`/Game/Vendor/PolyHaven`) |
 

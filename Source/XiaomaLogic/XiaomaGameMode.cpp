@@ -285,6 +285,10 @@ void AXiaomaGameMode::BeginPlay()
             ReturnFromSettingsScreen = EXiaomaScreen::Menu;
             SetScreen(EXiaomaScreen::Settings);
         }
+        else if (AutoScreen.Equals(TEXT("LevelSelect"), ESearchCase::IgnoreCase))
+        {
+            SetScreen(EXiaomaScreen::LevelSelect);
+        }
         FString ShotOut;
         if (FParse::Value(FCommandLine::Get(), TEXT("ShotOut="), ShotOut) && !ShotOut.IsEmpty())
         {

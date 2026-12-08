@@ -53,6 +53,9 @@ SCREENSHOT_MAPPING = [
     ("Previews/lvl13_board.png", "latest_board.png", "默认棋盘视角"),
     ("Previews/lvl13_overview.png", "latest_overview.png", "Tab 全局视角"),
     ("Previews/p6_menu.png", "latest_menu.png", "主菜单悬绳木板 UI"),
+    ("Previews/latest_levels.png", "latest_levels.png", "选关悬绳木板 UI"),
+    ("Previews/lvl18_bridge.png", "latest_bridge.png", "第 18 关木桥与冰面"),
+    ("Previews/lvl21_gate.png", "latest_gate.png", "第 21 关围栏与开关"),
     ("Previews/p6_settings.png", "latest_settings.png", "设置弹窗 UI"),
     ("Previews/p6_won.png", "latest_won.png", "过关庆祝与彩纸动效"),
 ]

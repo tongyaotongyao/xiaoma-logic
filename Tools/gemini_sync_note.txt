@@ -2,13 +2,19 @@
 # 每次完成功能模块、重大 Bug 修复、阶段性测试或 git commit 后更新本文件。
 
 [本轮阶段总结]
-- 已完成 P7 阶段：实现低 / 中 / 高三档画质分级、1080p 性能基准采样与 CREDITS.md 资产清单。
-- 已完成 P6 阶段：实现开局 / 过关演出与悬绳木板 UI（含彩纸 ISM 着色及 5 图实机验收）。
-- 新增面向 Gemini 网页端的自动进度与代码同步机制（Tools/sync_to_gemini.py + sync_to_gemini.bat）。
+- 模块 1（commit 81fdd27）：捣蛋鬼升级为 KayKit Skeleton_Rogue 骨骼动画模型，接入 Walk/Run/Idle/Attack 状态切换、局部前向角自校验与深紫/红冲击粒子。
+- 模块 2（commit 621a56b）：主角升级为 KayKit Ranger1 骨骼动画模型（head 插槽挂载风格化草帽），接入 Idle/Walk/Run/Slide/Interact/Hit/Celebrate 7 态动作与冰晶微粒，彻底删除废弃 CameraBoom/FollowCamera/UpdateCamera 僵尸代码。
+- 模块 3（commit 9918325）：生成并导入 3D 苹果/立体五角星/木桥模型与 M_XiaomaIce 半透白霜冰面材质；修复 Clover 悬浮高度跳变；补齐拾取爆发粒子、宝箱周期微闪与开箱粒子、推箱尘土、木桥 0.28s 倾斜塌陷动画、围栏 0.30s 沉降开门动画、X 标记 0.18s 弹性弹入动画。
+- 模块 4（commit e94e37e）：修复 R 键跨界面误重开、移除设置页失效视角按钮、过滤长按重复事件、修复 GrantItemReward 音效双播并补齐撤销/标X/请回/塌桥/开门音效、修复音量滑条高频写盘、选关界面升级为悬绳木板并显示真实 1~3 星、底部提示动态化、移除 6,300+ 植被实例 CPU 每帧遍历并修复 EndPlay 定时器清理。
+- 模块 5：扩展 capture_showcase.bat 至 8 张实机截图（含选关界面 latest_levels.png、第 18 关木桥 lvl18_bridge.png、第 21 关围栏 lvl21_gate.png），更新 CREDITS.md 并完成全量无图数据校验与 Google Drive XiaomaSync 同步。
 
-[测试结果]
-- 自动化关卡验证与实机 5 图截图验收（Menu / Board / Overview / Settings / Won）已完成。
-- 本次将运行端到端同步自检，验证 PROJECT_STATUS.txt、CODE_SNAPSHOT.txt 与 screenshots/ 输出。
+[测试与运行指标]
+- Python 单元测试 (python -m unittest discover -s Tests -v)：86 项全部通过 (OK)。
+- UE 自动化关卡测试 (XiaomaLogic.Puzzle.AllLevels)：Result={成功}，0 错误。
+- 主角 Ranger1 骨骼动作时长：Idle 1.07s / Walk 1.07s / Run 0.80s / Slide 1.07s / Interact 1.30s / Hit 0.67s / Cheer 1.67s。
+- 捣蛋鬼 Skeleton_Rogue 骨骼动作时长：Move 0.80s / Idle 2.13s / Attack 1.07s。
+- 1920x1080 高画质实机基准：AvgFPS=53.70, AvgFrameMs=18.62ms, P99FrameMs=20.56ms。
+- 8 张最新实机截图全部生成且文件体积在 897KB ~ 989KB 之间（均 > 50KB）。
 
 [遗留问题 / 下一步]
-- 无阻塞性遗留问题；后续新增模块或提交前继续保持更新本备注并同步至 Google Drive。
+- 已全部同步至 Google Drive XiaomaSync，等待用户亲自看图验收。
