@@ -1,0 +1,14 @@
+# 小马逻辑 (XiaomaLogic) Gemini 同步阶段备注
+# 每次完成功能模块、重大 Bug 修复、阶段性测试或 git commit 后更新本文件。
+
+[本轮阶段总结]
+- 已完成 P7 阶段：实现低 / 中 / 高三档画质分级、1080p 性能基准采样与 CREDITS.md 资产清单。
+- 已完成 P6 阶段：实现开局 / 过关演出与悬绳木板 UI（含彩纸 ISM 着色及 5 图实机验收）。
+- 新增面向 Gemini 网页端的自动进度与代码同步机制（Tools/sync_to_gemini.py + sync_to_gemini.bat）。
+
+[测试结果]
+- 自动化关卡验证与实机 5 图截图验收（Menu / Board / Overview / Settings / Won）已完成。
+- 本次将运行端到端同步自检，验证 PROJECT_STATUS.txt、CODE_SNAPSHOT.txt 与 screenshots/ 输出。
+
+[遗留问题 / 下一步]
+- 无阻塞性遗留问题；后续新增模块或提交前继续保持更新本备注并同步至 Google Drive。
