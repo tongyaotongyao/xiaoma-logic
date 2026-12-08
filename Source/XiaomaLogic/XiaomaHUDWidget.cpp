@@ -24,6 +24,10 @@ const FLinearColor Muted(FColor(103, 96, 75));
 const FLinearColor Green(FColor(37, 83, 64));
 const FLinearColor CreamLine(FColor(226, 210, 176));
 const FLinearColor Gold(FColor(175, 97, 42));
+const FLinearColor WoodFrame(FColor(145, 92, 48));
+const FLinearColor WoodTrim(FColor(186, 128, 72));
+const FLinearColor RopeBrown(FColor(194, 150, 92));
+const FLinearColor KnotDark(FColor(92, 62, 34));
 
 void StyleButton(UButton& Button, bool bPrimary)
 {
@@ -65,6 +69,64 @@ void UXiaomaHUDWidget::NativeConstruct()
     Refresh();
 }
 
+void UXiaomaHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+    Super::NativeTick(MyGeometry, InDeltaTime);
+
+    // 按钮悬停/按压弹性缩放
+    for (const TWeakObjectPtr<UButton>& BtnPtr : AnimatedButtons)
+    {
+        UButton* Btn = BtnPtr.Get();
+        if (!Btn) continue;
+        const float Target = Btn->IsPressed() ? 0.95f : (Btn->IsHovered() ? 1.045f : 1.0f);
+        const float Cur = Btn->GetRenderTransform().Scale.X;
+        const float Next = FMath::FInterpTo(Cur, Target, InDeltaTime, 16.f);
+        Btn->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+        Btn->SetRenderScale(FVector2D(Next, Next));
+    }
+
+    // 局内步数/连胜/好感数值跳动
+    if (StatsPulseTime > 0.f)
+    {
+        StatsPulseTime = FMath::Max(0.f, StatsPulseTime - InDeltaTime);
+        const float S = 1.f + 0.16f * FMath::Sin((StatsPulseTime / 0.28f) * PI);
+        if (StepsLabel.IsValid())
+        {
+            StepsLabel->SetRenderTransformPivot(FVector2D(0.f, 0.5f));
+            StepsLabel->SetRenderScale(FVector2D(S, S));
+        }
+        if (StreakLabel.IsValid())
+        {
+            StreakLabel->SetRenderTransformPivot(FVector2D(0.f, 0.5f));
+            StreakLabel->SetRenderScale(FVector2D(S, S));
+        }
+    }
+
+    // 过关星级逐颗弹性弹出 + 音效
+    if (WonStarTexts.Num() == 3 && !bWonStarsInstant)
+    {
+        WonStarElapsed += InDeltaTime;
+        for (int32 i = 0; i < 3; ++i)
+        {
+            UTextBlock* Star = WonStarTexts[i].Get();
+            if (!Star) continue;
+            const float StartT = 0.15f + i * 0.28f;
+            const float T = FMath::Clamp((WonStarElapsed - StartT) / 0.26f, 0.f, 1.f);
+            if (T > 0.f && i >= WonPoppedStars)
+            {
+                WonPoppedStars = i + 1;
+                if (i < WonEarnedStars && Game.IsValid())
+                {
+                    Game->PlaySFX(TEXT("SFX_StarPop"), false);
+                }
+            }
+            const float Overshoot = T <= 0.f ? 0.01f : (1.f + 0.26f * FMath::Sin(T * PI) * (1.f - T * 0.5f)) * FMath::InterpEaseOut(0.f, 1.f, T, 2.f);
+            Star->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+            Star->SetRenderScale(FVector2D(Overshoot, Overshoot));
+        }
+    }
+}
+
 UTextBlock* UXiaomaHUDWidget::AddText(UVerticalBox* Parent, const FString& Text,
     int32 FontSize, FLinearColor Colour)
 {
@@ -100,6 +162,7 @@ UButton* UXiaomaHUDWidget::AddButton(UVerticalBox* Parent, const FString& Text, 
     BoxSlot->SetPadding(FMargin(0.f, 3.f));
     Button->OnHovered.AddDynamic(this, &UXiaomaHUDWidget::OnUIHoverAudio);
     Button->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnUIClickAudio);
+    AnimatedButtons.Add(Button);
     return Button;
 }
 
@@ -187,9 +250,71 @@ UVerticalBox* UXiaomaHUDWidget::MakePanel(UCanvasPanel* Root,
     return Panel;
 }
 
+UVerticalBox* UXiaomaHUDWidget::MakeWoodBoardPanel(UCanvasPanel* Root,
+    const FVector2D& Position, const FVector2D& Size,
+    const FVector2D& Anchor, const FVector2D& Alignment)
+{
+    // 顶部两根麻绳吊带与木板挂孔铆钉（位置紧随木板顶部左右对称）
+    const float TopY = Position.Y - Size.Y * Alignment.Y;
+    const float CenterX = Position.X + Size.X * (0.5f - Alignment.X);
+    const float StrapDX = Size.X * 0.26f;
+
+    for (float Sign : { -1.f, 1.f })
+    {
+        UBorder* Rope = WidgetTree->ConstructWidget<UBorder>();
+        Rope->SetBrush(FSlateRoundedBoxBrush(RopeBrown, 5.f, KnotDark, 1.5f));
+        Rope->SetVisibility(ESlateVisibility::HitTestInvisible);
+        UCanvasPanelSlot* RSlot = Root->AddChildToCanvas(Rope);
+        RSlot->SetAnchors(FAnchors(Anchor.X, Anchor.Y));
+        RSlot->SetAlignment(FVector2D(0.5f, 1.f));
+        RSlot->SetPosition(FVector2D(CenterX + Sign * StrapDX, TopY + 10.f));
+        RSlot->SetSize(FVector2D(14.f, 52.f));
+
+        UBorder* Knot = WidgetTree->ConstructWidget<UBorder>();
+        Knot->SetBrush(FSlateRoundedBoxBrush(KnotDark, 9.f, WoodTrim, 2.f));
+        Knot->SetVisibility(ESlateVisibility::HitTestInvisible);
+        UCanvasPanelSlot* KSlot = Root->AddChildToCanvas(Knot);
+        KSlot->SetAnchors(FAnchors(Anchor.X, Anchor.Y));
+        KSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+        KSlot->SetPosition(FVector2D(CenterX + Sign * StrapDX, TopY + 14.f));
+        KSlot->SetSize(FVector2D(18.f, 18.f));
+    }
+
+    // 柔和木板投影
+    UBorder* Shadow = WidgetTree->ConstructWidget<UBorder>();
+    Shadow->SetBrush(FSlateRoundedBoxBrush(FLinearColor(FColor(38, 25, 14, 70)), 24.f));
+    Shadow->SetVisibility(ESlateVisibility::HitTestInvisible);
+    UCanvasPanelSlot* ShadowSlot = Root->AddChildToCanvas(Shadow);
+    ShadowSlot->SetAnchors(FAnchors(Anchor.X, Anchor.Y));
+    ShadowSlot->SetAlignment(Alignment);
+    ShadowSlot->SetPosition(Position + FVector2D(0.f, 9.f));
+    ShadowSlot->SetSize(Size);
+
+    // 温暖木框外板 + 高对比羊皮纸内衬
+    UBorder* WoodOuter = WidgetTree->ConstructWidget<UBorder>();
+    WoodOuter->SetBrush(FSlateRoundedBoxBrush(WoodFrame, 24.f, WoodTrim, 3.f));
+    WoodOuter->SetPadding(FMargin(10.f));
+    WoodOuter->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    UCanvasPanelSlot* OuterSlot = Root->AddChildToCanvas(WoodOuter);
+    OuterSlot->SetAnchors(FAnchors(Anchor.X, Anchor.Y));
+    OuterSlot->SetAlignment(Alignment);
+    OuterSlot->SetPosition(Position);
+    OuterSlot->SetSize(Size);
+
+    UBorder* InnerPaper = WidgetTree->ConstructWidget<UBorder>();
+    InnerPaper->SetBrush(FSlateRoundedBoxBrush(Paper, 17.f, CreamLine, 1.5f));
+    InnerPaper->SetPadding(FMargin(22.f, 18.f));
+    InnerPaper->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    WoodOuter->AddChild(InnerPaper);
+
+    UVerticalBox* Panel = WidgetTree->ConstructWidget<UVerticalBox>();
+    InnerPaper->AddChild(Panel);
+    return Panel;
+}
+
 void UXiaomaHUDWidget::BuildMenu(UCanvasPanel* Root)
 {
-    UVerticalBox* Panel = MakePanel(Root, FVector2D(92.f, 0.f), FVector2D(446.f, 432.f),
+    UVerticalBox* Panel = MakeWoodBoardPanel(Root, FVector2D(92.f, 0.f), FVector2D(466.f, 460.f),
         FVector2D(0.f, 0.5f), FVector2D(0.f, 0.5f));
     AddText(Panel, TEXT("小马逻辑"), 50, Green);
     AddText(Panel, TEXT("在六色棋盘上找出全部小马"), 19, Muted);
@@ -241,15 +366,38 @@ void UXiaomaHUDWidget::BuildLevelSelect(UCanvasPanel* Root)
 
 void UXiaomaHUDWidget::BuildSettings(UCanvasPanel* Root)
 {
-    UVerticalBox* Panel = MakePanel(Root, FVector2D::ZeroVector, FVector2D(500.f, 760.f),
+    UVerticalBox* Panel = MakeWoodBoardPanel(Root, FVector2D::ZeroVector, FVector2D(560.f, 690.f),
         FVector2D(0.5f), FVector2D(0.5f));
     AddText(Panel, TEXT("设置"), 30, Green);
 
     const bool bFull = Game.IsValid() && Game->IsFullscreen();
-    AddButton(Panel, bFull ? TEXT("显示模式：全屏") : TEXT("显示模式：窗口"))
+    UHorizontalBox* TopRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+    auto AddHalfBtn = [&](const FString& Label, bool bPrimary = false) -> UButton*
+    {
+        UButton* Btn = WidgetTree->ConstructWidget<UButton>();
+        StyleButton(*Btn, bPrimary);
+        UTextBlock* Txt = WidgetTree->ConstructWidget<UTextBlock>();
+        Txt->SetText(FText::FromString(Label));
+        Txt->SetJustification(ETextJustify::Center);
+        FSlateFontInfo F = Txt->GetFont();
+        F.Size = 16;
+        Txt->SetFont(F);
+        Txt->SetColorAndOpacity(FSlateColor(bPrimary ? Paper : Ink));
+        Btn->AddChild(Txt);
+        Btn->OnHovered.AddDynamic(this, &UXiaomaHUDWidget::OnUIHoverAudio);
+        Btn->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnUIClickAudio);
+        AnimatedButtons.Add(Btn);
+        UHorizontalBoxSlot* HSlot = TopRow->AddChildToHorizontalBox(Btn);
+        HSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        HSlot->SetPadding(FMargin(4.f, 0.f));
+        return Btn;
+    };
+    AddHalfBtn(bFull ? TEXT("显示模式：全屏") : TEXT("显示模式：窗口"))
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnToggleFullscreen);
-    AddButton(Panel, Game.IsValid() && Game->IsSoundEnabled() ? TEXT("声音总开关：开") : TEXT("声音总开关：关"))
+    AddHalfBtn(Game.IsValid() && Game->IsSoundEnabled() ? TEXT("声音总开关：开") : TEXT("声音总开关：关"))
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnSound);
+    UVerticalBoxSlot* TopSlot = Panel->AddChildToVerticalBox(TopRow);
+    TopSlot->SetPadding(FMargin(0.f, 3.f));
 
     AddVolumeRow(Panel, TEXT("主音量"), Game.IsValid() ? Game->GetMasterVolume() : 1.0f, 0);
     AddVolumeRow(Panel, TEXT("音乐音量"), Game.IsValid() ? Game->GetMusicVolume() : 0.72f, 1);
@@ -265,7 +413,7 @@ void UXiaomaHUDWidget::BuildSettings(UCanvasPanel* Root)
     AddButton(Panel, CMode == EXiaomaTabCameraMode::Toggle ? TEXT("视角切换：按一下切换") : TEXT("视角切换：按住看全局"))
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnCycleTabCameraMode);
 
-    AddText(Panel, TEXT("键位设置（点击后按键盘修改）"), 16, Gold);
+    AddText(Panel, TEXT("键位设置（点击后按键盘修改）"), 15, Gold);
     const EXiaomaBindAction Pending = Game.IsValid() ? Game->GetPendingRebind() : EXiaomaBindAction::None;
     auto KeyLabel = [&](const TCHAR* Label, EXiaomaBindAction Act)
     {
@@ -276,18 +424,42 @@ void UXiaomaHUDWidget::BuildSettings(UCanvasPanel* Root)
         const FString KeyStr = Game.IsValid() ? Game->GetKeyForAction(Act).GetDisplayName().ToString() : TEXT("-");
         return FString::Printf(TEXT("%s：%s"), Label, *KeyStr);
     };
-    AddButton(Panel, KeyLabel(TEXT("召唤 / 交互"), EXiaomaBindAction::Interact))
-        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindInteract);
-    AddButton(Panel, KeyLabel(TEXT("排除标记"), EXiaomaBindAction::Mark))
-        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindMark);
-    AddButton(Panel, KeyLabel(TEXT("全局 / 跟随视角"), EXiaomaBindAction::Overview))
-        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindOverview);
-    AddButton(Panel, KeyLabel(TEXT("使用提示星"), EXiaomaBindAction::Hint))
-        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindHint);
-    AddButton(Panel, KeyLabel(TEXT("撤销一步"), EXiaomaBindAction::Undo))
-        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindUndo);
 
-    AddButton(Panel, TEXT("恢复默认按键"))->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnResetKeys);
+    UUniformGridPanel* KeyGrid = WidgetTree->ConstructWidget<UUniformGridPanel>();
+    KeyGrid->SetSlotPadding(FMargin(4.f, 3.f));
+    auto AddGridBtn = [&](const FString& Label, int32 Row, int32 Col) -> UButton*
+    {
+        UButton* Btn = WidgetTree->ConstructWidget<UButton>();
+        StyleButton(*Btn, false);
+        UTextBlock* Txt = WidgetTree->ConstructWidget<UTextBlock>();
+        Txt->SetText(FText::FromString(Label));
+        Txt->SetJustification(ETextJustify::Center);
+        FSlateFontInfo F = Txt->GetFont();
+        F.Size = 15;
+        Txt->SetFont(F);
+        Txt->SetColorAndOpacity(FSlateColor(Ink));
+        Btn->AddChild(Txt);
+        Btn->OnHovered.AddDynamic(this, &UXiaomaHUDWidget::OnUIHoverAudio);
+        Btn->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnUIClickAudio);
+        AnimatedButtons.Add(Btn);
+        KeyGrid->AddChildToUniformGrid(Btn, Row, Col);
+        return Btn;
+    };
+    AddGridBtn(KeyLabel(TEXT("召唤/交互"), EXiaomaBindAction::Interact), 0, 0)
+        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindInteract);
+    AddGridBtn(KeyLabel(TEXT("排除标记"), EXiaomaBindAction::Mark), 0, 1)
+        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindMark);
+    AddGridBtn(KeyLabel(TEXT("全局视角"), EXiaomaBindAction::Overview), 1, 0)
+        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindOverview);
+    AddGridBtn(KeyLabel(TEXT("提示星"), EXiaomaBindAction::Hint), 1, 1)
+        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindHint);
+    AddGridBtn(KeyLabel(TEXT("撤销一步"), EXiaomaBindAction::Undo), 2, 0)
+        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRebindUndo);
+    AddGridBtn(TEXT("恢复默认按键"), 2, 1)
+        ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnResetKeys);
+
+    UVerticalBoxSlot* KeySlot = Panel->AddChildToVerticalBox(KeyGrid);
+    KeySlot->SetPadding(FMargin(0.f, 2.f, 0.f, 4.f));
     AddButton(Panel, TEXT("返回"), true)->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnCloseSettings);
 }
 
@@ -302,7 +474,7 @@ void UXiaomaHUDWidget::BuildGameHUD(UCanvasPanel* Root)
     AddText(Panel, FString::Printf(TEXT("第 %02d 关"), Game->GetLevelNumber()), 28, Green);
     // 生命不带分母：各关初始生命不同（1~10 关 3、11 关起 2），吃苹果最高到 5，
     // 原先恒写 "/5" 会让满血看起来像掉过血。
-    AddText(Panel, FString::Printf(TEXT("生命 %d  ·  步数 %d/%d"),
+    StepsLabel = AddText(Panel, FString::Printf(TEXT("生命 %d  ·  步数 %d/%d"),
         Game->GetLives(), Game->GetStepCount(), Game->GetParSteps()), 16, Gold);
     // 宝箱数写在这里：三星的第三颗星就是「集齐本关宝箱」，目标得让玩家看得见。
     // 第 1、2 关没有宝箱，写 "0/0" 会让人以为漏了一个，干脆显示成横杠。
@@ -312,8 +484,18 @@ void UXiaomaHUDWidget::BuildGameHUD(UCanvasPanel* Root)
         : FString(TEXT("—"));
     AddText(Panel, FString::Printf(TEXT("提示星 %d  ·  宝箱 %s"),
         Game->GetHintTokens(), *ChestText), 16, Gold);
-    AddText(Panel, FString::Printf(TEXT("四叶草 %s  ·  好感 %d  ·  连胜 %d"),
+    StreakLabel = AddText(Panel, FString::Printf(TEXT("四叶草 %s  ·  好感 %d  ·  连胜 %d"),
         Game->HasClover() ? TEXT("有") : TEXT("无"), Game->GetAffection(), Game->GetWinStreak()), 15, Muted);
+    if (LastAnimSteps != Game->GetStepCount() || LastAnimAffection != Game->GetAffection() || LastAnimStreak != Game->GetWinStreak())
+    {
+        if (LastAnimSteps >= 0)
+        {
+            StatsPulseTime = 0.28f;
+        }
+        LastAnimSteps = Game->GetStepCount();
+        LastAnimAffection = Game->GetAffection();
+        LastAnimStreak = Game->GetWinStreak();
+    }
     const FString KInteract = Game->GetKeyForAction(EXiaomaBindAction::Interact).GetDisplayName().ToString();
     const FString KMark = Game->GetKeyForAction(EXiaomaBindAction::Mark).GetDisplayName().ToString();
     const FString KOverview = Game->GetKeyForAction(EXiaomaBindAction::Overview).GetDisplayName().ToString();
@@ -360,10 +542,44 @@ void UXiaomaHUDWidget::BuildGameHUD(UCanvasPanel* Root)
 void UXiaomaHUDWidget::BuildOverlay(UCanvasPanel* Root,
     const FString& Title, const FString& Detail)
 {
-    UVerticalBox* Panel = MakePanel(Root, FVector2D::ZeroVector, FVector2D(402.f, 307.f),
+    const bool bWon = Game.IsValid() && Game->GetScreen() == EXiaomaScreen::Won;
+    UVerticalBox* Panel = MakeWoodBoardPanel(Root, FVector2D::ZeroVector,
+        FVector2D(448.f, bWon ? 410.f : 350.f),
         FVector2D(0.5f), FVector2D(0.5f));
-    AddText(Panel, Title, 34, Green);
-    AddText(Panel, Detail, 19, Muted);
+    AddText(Panel, Title, 34, Green)->SetJustification(ETextJustify::Center);
+
+    if (bWon)
+    {
+        WonEarnedStars = Game->GetLastEarnedStars();
+        WonPoppedStars = 0;
+        WonStarElapsed = 0.f;
+        FString ShotOutArg;
+        bWonStarsInstant = FParse::Value(FCommandLine::Get(), TEXT("ShotOut="), ShotOutArg) && !ShotOutArg.IsEmpty();
+        UHorizontalBox* StarRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+        for (int32 i = 0; i < 3; ++i)
+        {
+            const bool bEarned = (i < WonEarnedStars);
+            UTextBlock* Star = WidgetTree->ConstructWidget<UTextBlock>();
+            Star->SetText(FText::FromString(bEarned ? TEXT("★") : TEXT("☆")));
+            FSlateFontInfo F = Star->GetFont();
+            F.Size = 40;
+            Star->SetFont(F);
+            Star->SetColorAndOpacity(FSlateColor(bEarned ? Gold : Muted));
+            Star->SetJustification(ETextJustify::Center);
+            if (!bWonStarsInstant)
+            {
+                Star->SetRenderScale(FVector2D(0.01f, 0.01f));
+            }
+            UHorizontalBoxSlot* SSlot = StarRow->AddChildToHorizontalBox(Star);
+            SSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+            SSlot->SetHorizontalAlignment(HAlign_Center);
+            WonStarTexts.Add(Star);
+        }
+        UVerticalBoxSlot* RowSlot = Panel->AddChildToVerticalBox(StarRow);
+        RowSlot->SetPadding(FMargin(24.f, 4.f, 24.f, 8.f));
+    }
+
+    AddText(Panel, Detail, 18, Muted)->SetJustification(ETextJustify::Center);
     if (!Game.IsValid())
     {
         return;
@@ -398,6 +614,10 @@ void UXiaomaHUDWidget::Refresh()
         WidgetTree->RootWidget = Root;
     }
     Root->ClearChildren();
+    AnimatedButtons.Reset();
+    WonStarTexts.Reset();
+    StepsLabel.Reset();
+    StreakLabel.Reset();
     switch (Game->GetScreen())
     {
     case EXiaomaScreen::Menu: BuildMenu(Root); break;

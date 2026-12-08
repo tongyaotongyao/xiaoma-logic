@@ -486,22 +486,104 @@ void AXiaomaBoardActor::Tick(float DeltaSeconds)
 
     // 待命区六色小马错开相位柔和呼吸起伏与轻微摇头
     const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
-    for (int32 Colour = 0; Colour < StandbyPonies.Num(); ++Colour)
+    if (bIntroPlaying)
     {
-        if (StandbyPonies[Colour] && StandbyPonies[Colour]->IsVisible()
-            && StandbyTravelTime[Colour] <= 0.f && StandbyHopTime[Colour] <= 0.f)
+        IntroElapsed += DeltaSeconds;
+        constexpr float TotalIntro = 1.35f;
+        for (int32 i = 0; i < Tiles.Num(); ++i)
         {
-            const float Bob = 2.0f * FMath::Sin(Now * 2.4f + Colour * 1.15f);
-            StandbyPonies[Colour]->SetRelativeLocation(GetStandbyLocation(Colour) + FVector(0.f, 0.f, Bob));
-            if (StandbyRejectTime[Colour] <= 0.f)
+            if (!Tiles[i]) continue;
+            const int32 Row = i / FXiaomaPuzzle::Size;
+            const int32 Col = i % FXiaomaPuzzle::Size;
+            const float Delay = (Row + Col) * 0.042f;
+            const float T = FMath::Clamp((IntroElapsed - Delay) / 0.38f, 0.f, 1.f);
+            // 弹性落格曲线：快速下落 + 轻微回弹
+            const float Drop = (1.f - T) * (1.f - T) * 220.f - FMath::Sin(T * PI) * (1.f - T) * 18.f;
+            const float RestZ = TileBaseZ.IsValidIndex(i) ? TileBaseZ[i] : 0.f;
+            const FVector Cur = Tiles[i]->GetRelativeLocation();
+            Tiles[i]->SetRelativeLocation(FVector(Cur.X, Cur.Y, RestZ + (i == HighlightedCell ? 5.f : 0.f) + Drop));
+        }
+        for (int32 Colour = 0; Colour < StandbyPonies.Num(); ++Colour)
+        {
+            if (!StandbyPonies[Colour] || !StandbyPonies[Colour]->IsVisible()) continue;
+            const float Delay = 0.42f + Colour * 0.085f;
+            const float T = FMath::Clamp((IntroElapsed - Delay) / 0.36f, 0.f, 1.f);
+            const float Arc = FMath::Sin(T * PI) * 85.f + (1.f - T) * 110.f;
+            StandbyPonies[Colour]->SetRelativeLocation(GetStandbyLocation(Colour) + FVector(0.f, 0.f, Arc));
+        }
+        if (IntroElapsed >= TotalIntro)
+        {
+            SkipIntroSequence();
+        }
+    }
+    else
+    {
+        for (int32 Colour = 0; Colour < StandbyPonies.Num(); ++Colour)
+        {
+            if (StandbyPonies[Colour] && StandbyPonies[Colour]->IsVisible()
+                && StandbyTravelTime[Colour] <= 0.f && StandbyHopTime[Colour] <= 0.f)
             {
-                const float HeadYaw = -90.f + 4.5f * FMath::Sin(Now * 1.6f + Colour * 1.3f);
-                StandbyPonies[Colour]->SetRelativeRotation(FRotator(0.f, HeadYaw, 0.f));
+                const float Bob = 2.0f * FMath::Sin(Now * 2.4f + Colour * 1.15f);
+                StandbyPonies[Colour]->SetRelativeLocation(GetStandbyLocation(Colour) + FVector(0.f, 0.f, Bob));
+                if (StandbyRejectTime[Colour] <= 0.f)
+                {
+                    const float HeadYaw = -90.f + 4.5f * FMath::Sin(Now * 1.6f + Colour * 1.3f);
+                    StandbyPonies[Colour]->SetRelativeRotation(FRotator(0.f, HeadYaw, 0.f));
+                }
             }
         }
     }
 
     SetActorTickEnabled(true);
+}
+
+void AXiaomaBoardActor::StartIntroSequence()
+{
+    bIntroPlaying = true;
+    IntroElapsed = 0.f;
+    for (int32 i = 0; i < Tiles.Num(); ++i)
+    {
+        if (Tiles[i])
+        {
+            const float RestZ = TileBaseZ.IsValidIndex(i) ? TileBaseZ[i] : 0.f;
+            const FVector Cur = Tiles[i]->GetRelativeLocation();
+            Tiles[i]->SetRelativeLocation(FVector(Cur.X, Cur.Y, RestZ + 220.f));
+        }
+    }
+    for (int32 c = 0; c < StandbyPonies.Num(); ++c)
+    {
+        if (StandbyPonies[c] && StandbyPonies[c]->IsVisible())
+        {
+            StandbyPonies[c]->SetRelativeLocation(GetStandbyLocation(c) + FVector(0.f, 0.f, 110.f));
+        }
+    }
+    SetActorTickEnabled(true);
+}
+
+void AXiaomaBoardActor::SkipIntroSequence()
+{
+    if (!bIntroPlaying)
+    {
+        return;
+    }
+    bIntroPlaying = false;
+    IntroElapsed = 0.f;
+    for (int32 i = 0; i < Tiles.Num(); ++i)
+    {
+        if (Tiles[i])
+        {
+            const float RestZ = TileBaseZ.IsValidIndex(i) ? TileBaseZ[i] : 0.f;
+            const FVector Cur = Tiles[i]->GetRelativeLocation();
+            Tiles[i]->SetRelativeLocation(FVector(Cur.X, Cur.Y, RestZ + (i == HighlightedCell ? 5.f : 0.f)));
+        }
+    }
+    for (int32 c = 0; c < StandbyPonies.Num(); ++c)
+    {
+        if (StandbyPonies[c] && StandbyPonies[c]->IsVisible())
+        {
+            StandbyPonies[c]->SetRelativeLocation(GetStandbyLocation(c));
+        }
+    }
 }
 
 int32 AXiaomaBoardActor::FindCell(const UPrimitiveComponent* Component) const

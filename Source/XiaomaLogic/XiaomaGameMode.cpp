@@ -216,6 +216,25 @@ void AXiaomaGameMode::BeginPlay()
                 }
             }, 1.15f, false);
         }
+        FString AutoScreen;
+        FParse::Value(FCommandLine::Get(), TEXT("AutoScreen="), AutoScreen);
+        if (AutoScreen.Equals(TEXT("Won"), ESearchCase::IgnoreCase))
+        {
+            LastEarnedStars = 3;
+            StatusMessage = TEXT("通关！步数 14/30，宝箱 1/1，获得 3 颗星，好感度 +5");
+            SetScreen(EXiaomaScreen::Won);
+            if (Board)
+            {
+                Board->Celebrate();
+            }
+            AXiaomaParticleBurst::SpawnConfettiCelebration(GetWorld(), FVector(280.f, 280.f, 85.f));
+        }
+        else if (AutoScreen.Equals(TEXT("Settings"), ESearchCase::IgnoreCase))
+        {
+            ReturnFromSettingsScreen = EXiaomaScreen::Paused;
+            SetScreen(EXiaomaScreen::Settings);
+        }
+
         FString ShotOut;
         if (FParse::Value(FCommandLine::Get(), TEXT("ShotOut="), ShotOut) && !ShotOut.IsEmpty())
         {
@@ -237,11 +256,36 @@ void AXiaomaGameMode::BeginPlay()
     else
     {
         SetScreen(EXiaomaScreen::Menu);
+        FString AutoScreen;
+        FParse::Value(FCommandLine::Get(), TEXT("AutoScreen="), AutoScreen);
+        if (AutoScreen.Equals(TEXT("Settings"), ESearchCase::IgnoreCase))
+        {
+            ReturnFromSettingsScreen = EXiaomaScreen::Menu;
+            SetScreen(EXiaomaScreen::Settings);
+        }
+        FString ShotOut;
+        if (FParse::Value(FCommandLine::Get(), TEXT("ShotOut="), ShotOut) && !ShotOut.IsEmpty())
+        {
+            float ShotDelay = 1.0f;
+            FParse::Value(FCommandLine::Get(), TEXT("ShotDelay="), ShotDelay);
+            ShotDelay = FMath::Clamp(ShotDelay, 0.3f, 5.0f);
+            FTimerHandle ShotTimer;
+            GetWorldTimerManager().SetTimer(ShotTimer, [ShotOut]()
+            {
+                FScreenshotRequest::RequestScreenshot(ShotOut, true, false);
+            }, ShotDelay, false);
+            FTimerHandle ExitTimer;
+            GetWorldTimerManager().SetTimer(ExitTimer, []()
+            {
+                FPlatformMisc::RequestExit(false);
+            }, ShotDelay + 1.0f, false);
+        }
     }
 }
 
 void AXiaomaGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    RestoreTimeDilation();
     // 直接关窗口时不会有暂停/回菜单，只能在这里补一次落盘；没脏就不重复写
     if (Screen == EXiaomaScreen::Playing && Progress && Progress->bHasActiveRound && bRoundDirty)
     {
@@ -602,8 +646,43 @@ void AXiaomaGameMode::RestoreActiveRound(const FXiaomaLevel& Level)
     RefreshPushPlates(false);
 }
 
+void AXiaomaGameMode::RestoreTimeDilation()
+{
+    GetWorldTimerManager().ClearTimer(SlowMoTimerHandle);
+    if (UWorld* World = GetWorld())
+    {
+        UGameplayStatics::SetGlobalTimeDilation(World, 1.0f);
+    }
+}
+
+bool AXiaomaGameMode::IsIntroPlaying() const
+{
+    return Board && Board->IsIntroPlaying();
+}
+
+void AXiaomaGameMode::SkipIntroSequence()
+{
+    GetWorldTimerManager().ClearTimer(IntroCamTimerHandle);
+    if (Board)
+    {
+        Board->SkipIntroSequence();
+    }
+    if (BoardCamera && Screen == EXiaomaScreen::Playing)
+    {
+        BoardCamera->SetActorLocationAndRotation(TableCamera, (TableFocus - TableCamera).Rotation());
+    }
+}
+
 void AXiaomaGameMode::SetScreen(EXiaomaScreen NewScreen)
 {
+    if (NewScreen != EXiaomaScreen::Won)
+    {
+        RestoreTimeDilation();
+    }
+    if (NewScreen != EXiaomaScreen::Playing)
+    {
+        SkipIntroSequence();
+    }
     // 离开进行中状态（暂停、通关、失败、回菜单）之前先落盘，避免最近几格移动丢掉。
     // 通关/失败时 bHasActiveRound 已被置为 false，这里不会把已结束的对局又写回去。
     if (Screen == EXiaomaScreen::Playing && NewScreen != EXiaomaScreen::Playing
@@ -995,6 +1074,8 @@ void AXiaomaGameMode::StartLevel(int32 LevelNumber)
         return;
     }
     CurrentLevelIndex = LevelNumber - 1;
+    RestoreTimeDilation();
+    SkipIntroSequence();
     const FXiaomaLevel& Level = Levels[CurrentLevelIndex];
     const bool bResume = CanResumeActiveRound(Level);
     // 「继续游戏」要回到玩家真正玩到的地方，不能靠解锁进度猜
@@ -1062,6 +1143,36 @@ void AXiaomaGameMode::StartLevel(int32 LevelNumber)
     BoardInputReadyAt = FPlatformTime::Seconds() + 0.25;
     SetScreen(EXiaomaScreen::Playing);
     RefreshBoardAndUI();
+    FString ShotOutArg;
+    const bool bHasShotOut = FParse::Value(FCommandLine::Get(), TEXT("ShotOut="), ShotOutArg) && !ShotOutArg.IsEmpty();
+    const bool bSkipIntro = IsRunningCommandlet() || GIsAutomationTesting
+        || bHasShotOut
+        || FParse::Param(FCommandLine::Get(), TEXT("Overview"));
+    if (Board && !bSkipIntro)
+    {
+        Board->StartIntroSequence();
+        if (BoardCamera)
+        {
+            const FVector IntroStart = TableCamera + FVector(0.f, -150.f, 220.f);
+            BoardCamera->SetActorLocationAndRotation(IntroStart, (TableFocus - IntroStart).Rotation());
+            TSharedRef<float> ElapsedPtr = MakeShared<float>(0.f);
+            GetWorldTimerManager().SetTimer(IntroCamTimerHandle, [this, IntroStart, ElapsedPtr]()
+            {
+                *ElapsedPtr += 0.016f;
+                const float Alpha = FMath::Clamp(*ElapsedPtr / 1.15f, 0.f, 1.f);
+                const float Smooth = FMath::InterpEaseOut(0.f, 1.f, Alpha, 2.2f);
+                if (BoardCamera && Screen == EXiaomaScreen::Playing && !bOverviewToggleState)
+                {
+                    const FVector Pos = FMath::Lerp(IntroStart, TableCamera, Smooth);
+                    BoardCamera->SetActorLocationAndRotation(Pos, (TableFocus - Pos).Rotation());
+                }
+                if (Alpha >= 1.f)
+                {
+                    GetWorldTimerManager().ClearTimer(IntroCamTimerHandle);
+                }
+            }, 0.016f, true);
+        }
+    }
     SaveProgress();
 }
 
@@ -1940,6 +2051,7 @@ void AXiaomaGameMode::SubmitAnswer()
         // 没有宝箱的关（第 1、2 关）自动算集齐，否则永远拿不到三星。
         if (ChestOpened >= ChestTotal) ++Stars;
 
+        LastEarnedStars = Stars;
         Progress->StarsByLevel[CurrentLevelIndex] = FMath::Max(
             Progress->StarsByLevel[CurrentLevelIndex], Stars);
         Progress->UnlockedLevel = FMath::Min(25,
@@ -1958,6 +2070,14 @@ void AXiaomaGameMode::SubmitAnswer()
         {
             Board->Celebrate();
         }
+        AXiaomaParticleBurst::SpawnConfettiCelebration(GetWorld(), FVector(280.f, 280.f, 85.f));
+        FString ShotOutSlowMo;
+        const bool bHasShotOutSlowMo = FParse::Value(FCommandLine::Get(), TEXT("ShotOut="), ShotOutSlowMo) && !ShotOutSlowMo.IsEmpty();
+        if (!IsRunningCommandlet() && !GIsAutomationTesting && !bHasShotOutSlowMo)
+        {
+            UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 0.35f);
+            GetWorldTimerManager().SetTimer(SlowMoTimerHandle, this, &AXiaomaGameMode::RestoreTimeDilation, 0.16f, false);
+        }
         SaveProgress();
     }
     RefreshBoardAndUI();
@@ -1965,6 +2085,7 @@ void AXiaomaGameMode::SubmitAnswer()
 
 void AXiaomaGameMode::RestartLevel()
 {
+    RestoreTimeDilation();
     const FXiaomaLevel* Level = GetCurrentLevel();
     if (!Level)
     {

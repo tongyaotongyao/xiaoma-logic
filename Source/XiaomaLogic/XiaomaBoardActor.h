@@ -37,6 +37,9 @@ public:
     FVector GetCellWorldLocation(FIntPoint Cell) const;
 
     void Celebrate();
+    void StartIntroSequence();
+    void SkipIntroSequence();
+    bool IsIntroPlaying() const { return bIntroPlaying; }
     void FlashCell(int32 Index, bool bError);
     virtual void Tick(float DeltaSeconds) override;
 
@@ -90,4 +93,7 @@ private:
     int32 FlashIndex = INDEX_NONE;
     float FlashRemaining = 0.f;
     FLinearColor FlashColour;
+    bool bIntroPlaying = false;
+    float IntroElapsed = 0.f;
+    TArray<FVector> StandbyRestPos;
 };

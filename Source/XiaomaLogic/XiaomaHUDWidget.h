@@ -37,12 +37,15 @@ public:
 
 protected:
     virtual void NativeConstruct() override;
+    virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
     UTextBlock* AddText(UVerticalBox* Parent, const FString& Text, int32 FontSize = 20,
         FLinearColor Colour = FLinearColor(FColor(55, 52, 42)));
     UButton* AddButton(UVerticalBox* Parent, const FString& Text, bool bPrimary = false);
     UVerticalBox* MakePanel(UCanvasPanel* Root, const FVector2D& Position,
+        const FVector2D& Size, const FVector2D& Anchor, const FVector2D& Alignment);
+    UVerticalBox* MakeWoodBoardPanel(UCanvasPanel* Root, const FVector2D& Position,
         const FVector2D& Size, const FVector2D& Anchor, const FVector2D& Alignment);
     void BuildMenu(UCanvasPanel* Root);
     void BuildLevelSelect(UCanvasPanel* Root);
@@ -85,5 +88,17 @@ private:
     TWeakObjectPtr<UTextBlock> MusicVolLabel;
     TWeakObjectPtr<UTextBlock> SfxVolLabel;
     TWeakObjectPtr<UTextBlock> AmbientVolLabel;
+    TWeakObjectPtr<UTextBlock> StepsLabel;
+    TWeakObjectPtr<UTextBlock> StreakLabel;
+    TArray<TWeakObjectPtr<UButton>> AnimatedButtons;
+    TArray<TWeakObjectPtr<UTextBlock>> WonStarTexts;
+    int32 WonEarnedStars = 0;
+    int32 WonPoppedStars = 0;
+    float WonStarElapsed = 0.f;
+    bool bWonStarsInstant = false;
+    int32 LastAnimSteps = -1;
+    int32 LastAnimAffection = -1;
+    int32 LastAnimStreak = -1;
+    float StatsPulseTime = 0.f;
     TWeakObjectPtr<AXiaomaGameMode> Game;
 };

@@ -119,3 +119,24 @@ void AXiaomaParticleBurst::SpawnChestSparkleFX(UWorld* World, const FVector& Loc
     SpawnBurst(World, Location + FVector(0.f, 0.f, 35.f), FLinearColor(1.0f, 0.84f, 0.28f),
         12, 0.11f, 95.f, 185.f, 220.f, 0.75f);
 }
+
+void AXiaomaParticleBurst::SpawnConfettiCelebration(UWorld* World, const FVector& BoardCenter)
+{
+    if (!World)
+    {
+        return;
+    }
+    const FLinearColor Colors[6] = {
+        FLinearColor(0.32f, 0.65f, 0.96f),
+        FLinearColor(0.96f, 0.55f, 0.72f),
+        FLinearColor(0.98f, 0.84f, 0.28f),
+        FLinearColor(0.42f, 0.85f, 0.62f),
+        FLinearColor(0.98f, 0.62f, 0.34f),
+        FLinearColor(0.76f, 0.56f, 0.95f),
+    };
+    for (int32 i = 0; i < 6; ++i)
+    {
+        const FVector Offset(FMath::Cos(i * 1.05f) * 140.f, FMath::Sin(i * 1.05f) * 140.f, 35.f);
+        SpawnBurst(World, BoardCenter + Offset, Colors[i], 14, 0.15f, 240.f, 380.f, 260.f, 1.35f);
+    }
+}

@@ -30,6 +30,8 @@ public:
     static void SpawnHeartPetFX(UWorld* World, const FVector& Location);
     /** 宝箱金色星光粒子 */
     static void SpawnChestSparkleFX(UWorld* World, const FVector& Location);
+    /** 过关彩纸喷发庆祝粒子 */
+    static void SpawnConfettiCelebration(UWorld* World, const FVector& BoardCenter);
 
 private:
     struct FParticleItem

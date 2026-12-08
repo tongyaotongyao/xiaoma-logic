@@ -103,6 +103,9 @@ public:
     void OverviewReleased();
     void ResetOverviewCamera(bool bInstant = false);
     bool IsOverviewActive() const { return bOverviewToggleState; }
+    void SkipIntroSequence();
+    bool IsIntroPlaying() const;
+    int32 GetLastEarnedStars() const { return LastEarnedStars; }
     void PetPony(int32 ColourIndex);
     bool IsSummonWheelOpen() const { return bWheelOpen; }
 
@@ -202,6 +205,7 @@ private:
     void PlayFeedback(const TCHAR* Name);
     void StartBackgroundAudio();
     void ApplyAudioVolumes();
+    void RestoreTimeDilation();
 
     TArray<FXiaomaLevel> Levels;
     TArray<uint8> Cells; // 0 空, 1 标记 X, 2 小马
@@ -212,11 +216,14 @@ private:
     int32 HintTokens = 0;
     int32 HintsUsed = 0;
     int32 WrongAttempts = 0;
+    int32 LastEarnedStars = 3;
     int32 PettedMask = 0;
     bool bHasClover = false;
     bool bWheelOpen = false;
     bool bOverviewToggleState = false;
     double LastOverviewToggleAt = -10.0;
+    FTimerHandle SlowMoTimerHandle;
+    FTimerHandle IntroCamTimerHandle;
     EXiaomaBindAction PendingRebind = EXiaomaBindAction::None;
     double BoardInputReadyAt = 0.0;
     /** 自上次落盘以来走格子改动过状态，等待节流写盘 */

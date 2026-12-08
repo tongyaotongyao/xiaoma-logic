@@ -38,6 +38,10 @@ bool AXiaomaPlayerController::InputKey(const FInputKeyParams& Params)
     AXiaomaGameMode* Game = Cast<AXiaomaGameMode>(UGameplayStatics::GetGameMode(this));
     if (Game)
     {
+        if (Game->IsIntroPlaying() && Params.Event == IE_Pressed)
+        {
+            Game->SkipIntroSequence();
+        }
         // 设置界面等待绑定新按键
         if (Game->GetPendingRebind() != EXiaomaBindAction::None && Params.Event == IE_Pressed)
         {
