@@ -48,4 +48,8 @@ private:
 
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> AccentMesh;
+
+    /** 道具底部径向渐变微光圈（提升俯视辨识度，不随本体上下跳动） */
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> GlowDiscMesh;
 };

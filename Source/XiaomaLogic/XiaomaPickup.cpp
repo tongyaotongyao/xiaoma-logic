@@ -21,6 +21,11 @@ AXiaomaPickup::AXiaomaPickup()
     AccentMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("AccentMesh"));
     AccentMesh->SetupAttachment(BodyMesh);
     AccentMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+    GlowDiscMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("GlowDiscMesh"));
+    GlowDiscMesh->SetupAttachment(SceneRoot);
+    GlowDiscMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    GlowDiscMesh->SetCastShadow(false);
 }
 
 void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& WorldLocation)
@@ -47,19 +52,41 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
     BodyMesh->SetRelativeRotation(FRotator::ZeroRotator);
 
+    // 统一配置底部柔和径向微光圈，按道具类型着色，提升俯视清晰度
+    auto SetupGlowDisc = [this](const FLinearColor& GlowColor, float DiscScale, float Opacity)
+    {
+        if (!GlowDiscMesh) return;
+        UStaticMesh* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+        UMaterialInterface* GlowBase = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Materials/M_XiaomaPickupGlow.M_XiaomaPickupGlow"));
+        if (Plane && GlowBase)
+        {
+            GlowDiscMesh->SetStaticMesh(Plane);
+            GlowDiscMesh->SetRelativeLocation(FVector(0.f, 0.f, 1.8f));
+            GlowDiscMesh->SetRelativeScale3D(FVector(DiscScale, DiscScale, 1.f));
+            UMaterialInstanceDynamic* GlowMat = UMaterialInstanceDynamic::Create(GlowBase, this);
+            GlowMat->SetVectorParameterValue(TEXT("Color"), GlowColor);
+            GlowMat->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+            GlowDiscMesh->SetMaterial(0, GlowMat);
+            GlowDiscMesh->SetVisibility(true);
+        }
+    };
+
     if (Def.Type == EXiaomaItemType::Apple)
     {
+        SetupGlowDisc(FLinearColor(0.95f, 0.28f, 0.22f, 1.f), 0.72f, 0.52f);
         if (UStaticMesh* AppleMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/Apple.Apple")))
         {
-            BaseHoverZ = 14.f;
+            // 苹果放大约 20%（0.65 -> 0.78），圆润红苹果配暖红底光圈
+            BaseHoverZ = 15.f;
             BodyMesh->SetStaticMesh(AppleMesh);
             BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
-            BodyMesh->SetRelativeScale3D(FVector(0.65f));
+            BodyMesh->SetRelativeScale3D(FVector(0.78f));
             AccentMesh->SetVisibility(false);
             return;
         }
         BodyMesh->SetStaticMesh(Sphere);
-        BodyMesh->SetRelativeScale3D(FVector(0.24f, 0.24f, 0.22f));
+        BodyMesh->SetRelativeScale3D(FVector(0.28f, 0.28f, 0.26f));
         BodyMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(FColor(225, 62, 62)));
 
         AccentMesh->SetStaticMesh(Cylinder ? Cylinder : Sphere);
@@ -69,19 +96,21 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     }
     else if (Def.Type == EXiaomaItemType::Carrot)
     {
+        SetupGlowDisc(FLinearColor(0.98f, 0.56f, 0.16f, 1.f), 0.74f, 0.54f);
         if (UStaticMesh* CarrotMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Quaternius/Props/Carrot.Carrot")))
         {
-            BaseHoverZ = 30.f;
+            // 改为 45° 斜向悬浮姿态 + 适度放大，解决俯视像细针的问题
+            BaseHoverZ = 28.f;
             BodyMesh->SetStaticMesh(CarrotMesh);
             BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
-            BodyMesh->SetRelativeRotation(FRotator(20.f, 0.f, 0.f));
-            BodyMesh->SetRelativeScale3D(FVector(1.35f));
+            BodyMesh->SetRelativeRotation(FRotator(45.f, 0.f, 18.f));
+            BodyMesh->SetRelativeScale3D(FVector(1.55f));
             AccentMesh->SetVisibility(false);
             return;
         }
         BodyMesh->SetStaticMesh(Cone ? Cone : Sphere);
-        BodyMesh->SetRelativeScale3D(FVector(0.16f, 0.16f, 0.34f));
-        BodyMesh->SetRelativeRotation(FRotator(180.f, 0.f, 0.f));
+        BodyMesh->SetRelativeScale3D(FVector(0.18f, 0.18f, 0.38f));
+        BodyMesh->SetRelativeRotation(FRotator(135.f, 0.f, 0.f));
         BodyMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(FColor(246, 134, 42)));
 
         AccentMesh->SetStaticMesh(Cylinder ? Cylinder : Sphere);
@@ -91,12 +120,27 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     }
     else if (Def.Type == EXiaomaItemType::Clover)
     {
-        if (UStaticMesh* CloverMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Quaternius/Nature/Clover_1.Clover_1")))
+        SetupGlowDisc(FLinearColor(0.18f, 0.86f, 0.42f, 1.f), 0.76f, 0.58f);
+        if (UStaticMesh* CloverMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/Clover3D.Clover3D")))
         {
-            BaseHoverZ = 12.f;
+            // 饱满四瓣心形立体翡翠四叶草，按包围盒归一化到 50cm 宽
+            const FBoxSphereBounds Bounds = CloverMesh->GetBounds();
+            const float RawW = FMath::Max(1.f, FMath::Max(Bounds.BoxExtent.X, Bounds.BoxExtent.Y) * 2.f);
+            const float Scale = 50.f / RawW;
+            BaseHoverZ = 18.f;
             BodyMesh->SetStaticMesh(CloverMesh);
             BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
-            BodyMesh->SetRelativeScale3D(FVector(0.48f));
+            BodyMesh->SetRelativeRotation(FRotator(16.f, 0.f, 0.f));
+            BodyMesh->SetRelativeScale3D(FVector(Scale));
+            AccentMesh->SetVisibility(false);
+            return;
+        }
+        if (UStaticMesh* CloverMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Quaternius/Nature/Clover_1.Clover_1")))
+        {
+            BaseHoverZ = 14.f;
+            BodyMesh->SetStaticMesh(CloverMesh);
+            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
+            BodyMesh->SetRelativeScale3D(FVector(0.60f));
             AccentMesh->SetVisibility(false);
             return;
         }
@@ -111,12 +155,13 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     }
     else
     {
+        SetupGlowDisc(FLinearColor(1.0f, 0.84f, 0.28f, 1.f), 0.76f, 0.56f);
         if (UStaticMesh* StarMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/HintStar.HintStar")))
         {
-            BaseHoverZ = 18.f;
+            BaseHoverZ = 20.f;
             BodyMesh->SetStaticMesh(StarMesh);
             BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
-            BodyMesh->SetRelativeScale3D(FVector(0.82f));
+            BodyMesh->SetRelativeScale3D(FVector(0.88f));
             AccentMesh->SetVisibility(false);
             return;
         }

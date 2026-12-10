@@ -793,12 +793,21 @@ void AXiaomaChest::RefreshLineHint()
         {
             return;
         }
-        // 两条线一次建好，之后换行换列只改位置与缩放，组件数不变
-        const FColor LineColour(226, 180, 82);
+        // 两条线一次建好：改用柔和半透明浅金指示材质，避免生硬亮黄粗线割裂棋盘
+        UMaterialInterface* SoftLineMat = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Materials/M_XiaomaSoftHintLine.M_XiaomaSoftHintLine"));
+        const FColor LineColour(244, 214, 128);
         for (int32 Side = 0; Side < 2; ++Side)
         {
             UStaticMeshComponent* Rail = AddMeshPart(this, SceneRoot, TEXT("LineHintRail"), Cube,
                 FVector::ZeroVector, FVector(1.f), LineColour, nullptr);
+            if (SoftLineMat)
+            {
+                UMaterialInstanceDynamic* DynLine = UMaterialInstanceDynamic::Create(SoftLineMat, this);
+                DynLine->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.96f, 0.85f, 0.50f, 1.f));
+                DynLine->SetScalarParameterValue(TEXT("Opacity"), 0.42f);
+                Rail->SetMaterial(0, DynLine);
+            }
             // 组合宝箱换段时要挪位置，静态组件运行时移动会报警，先改成可移动
             Rail->SetMobility(EComponentMobility::Movable);
             Rail->SetCastShadow(false);
@@ -812,9 +821,11 @@ void AXiaomaChest::RefreshLineHint()
     const FVector Center = bRow
         ? FVector((Def.Cell.Y - 2.5f) * MechCellStep, (Def.Cell.X - Index) * MechCellStep, MechHintLineZ)
         : FVector((Def.Cell.Y - Index) * MechCellStep, (Def.Cell.X - 2.5f) * MechCellStep, MechHintLineZ);
+    const float SoftThick = 0.055f;
+    const float SoftHeight = 0.010f;
     const FVector LineScale = bRow
-        ? FVector(MechCellStep * 6.f / 100.f, MechHintLineThickness, MechHintLineHeight)
-        : FVector(MechHintLineThickness, MechCellStep * 6.f / 100.f, MechHintLineHeight);
+        ? FVector(MechCellStep * 6.f / 100.f, SoftThick, SoftHeight)
+        : FVector(SoftThick, MechCellStep * 6.f / 100.f, SoftHeight);
     // 两条线贴在这一行/列的两侧边缘（±半格），把整条线夹在中间
     const FVector SideOffset = bRow
         ? FVector(0.f, MechCellStep * 0.5f, 0.f)
@@ -1004,24 +1015,26 @@ void AXiaomaObstacle::SetupObstacle(const FIntPoint& InCell, const FVector& Worl
     UMaterialInstanceDynamic* TrimMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
 
     const int32 Kind = ((Variant % 3) + 3) % 3;
+    // 统一替换为牧场童话风格化障碍物：圆润卡通苔石 / 小木桩墩 / 圆润草垛
     const TCHAR* MeshPaths[3] = {
-        TEXT("/Game/Quaternius/Nature/Rock_Medium_1.Rock_Medium_1"),
-        TEXT("/Game/Quaternius/Props/Anvil_Log.Anvil_Log"),
-        TEXT("/Game/Quaternius/Nature/Bush_Common_Flowers.Bush_Common_Flowers")
+        TEXT("/Game/Props/ObsMossRock.ObsMossRock"),
+        TEXT("/Game/Props/ObsWoodStump.ObsWoodStump"),
+        TEXT("/Game/Props/ObsHayBale.ObsHayBale")
     };
-    const FVector MeshOffsets[3] = {
-        FVector(0.f, 0.f, 15.f),
-        FVector(0.f, 0.f, 8.f),
-        FVector(0.f, 0.f, 18.5f)
-    };
-    const float MeshScales[3] = { 0.26f, 0.78f, 0.45f };
+    const float TargetMaxWidth[3] = { 76.f, 70.f, 76.f };
+    const float TargetMaxHeight[3] = { 58.f, 64.f, 66.f };
 
     if (UStaticMesh* StyledMesh = LoadObject<UStaticMesh>(nullptr, MeshPaths[Kind]))
     {
+        const FBoxSphereBounds Bounds = StyledMesh->GetBounds();
+        const float RawW = FMath::Max(1.f, FMath::Max(Bounds.BoxExtent.X, Bounds.BoxExtent.Y) * 2.f);
+        const float RawH = FMath::Max(1.f, Bounds.BoxExtent.Z * 2.f);
+        const float Scale = FMath::Min(TargetMaxWidth[Kind] / RawW, TargetMaxHeight[Kind] / RawH);
+        const float BottomZ = Bounds.Origin.Z - Bounds.BoxExtent.Z;
         MainMesh->SetStaticMesh(StyledMesh);
-        MainMesh->SetRelativeLocation(MeshOffsets[Kind]);
+        MainMesh->SetRelativeLocation(FVector(0.f, 0.f, -BottomZ * Scale));
         MainMesh->SetRelativeRotation(FRotator(0.f, (Variant * 67) % 360, 0.f));
-        MainMesh->SetRelativeScale3D(FVector(MeshScales[Kind]));
+        MainMesh->SetRelativeScale3D(FVector(Scale));
         MainMesh->SetCastShadow(true);
         TrimMesh->SetVisibility(false);
         return;
