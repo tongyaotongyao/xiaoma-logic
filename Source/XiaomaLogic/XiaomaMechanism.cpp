@@ -745,7 +745,7 @@ void AXiaomaChest::TryClaim()
 void AXiaomaChest::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (bClaimed)
+    if (bClaimed || IsBuried())
     {
         return;
     }

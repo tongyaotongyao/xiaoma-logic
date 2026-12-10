@@ -175,6 +175,12 @@ void AXiaomaPlayerController::OnRightClick()
     }
 }
 
+void AXiaomaPlayerController::ClearHeldInputState()
+{
+    HeldActionKeys.Reset();
+    FlushPressedKeys();
+}
+
 void AXiaomaPlayerController::Restart()
 {
     if (AXiaomaGameMode* Game = Cast<AXiaomaGameMode>(UGameplayStatics::GetGameMode(this)))

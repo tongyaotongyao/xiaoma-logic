@@ -724,6 +724,10 @@ void AXiaomaGameMode::SetScreen(EXiaomaScreen NewScreen)
         SaveProgress();
     }
     Screen = NewScreen;
+    if (AXiaomaPlayerController* PC = Cast<AXiaomaPlayerController>(UGameplayStatics::GetPlayerController(this, 0)))
+    {
+        PC->ClearHeldInputState();
+    }
     if (bWheelOpen)
     {
         CloseSummonWheel();
@@ -2265,7 +2269,12 @@ void AXiaomaGameMode::SubmitAnswer()
 
 void AXiaomaGameMode::RestartLevel()
 {
-    if (Screen != EXiaomaScreen::Playing || bOverviewToggleState || bWheelOpen)
+    // 允许局内、暂停弹窗、失败界面与结算界面点击「再试一次/重开」；仅在主菜单/选关/设置，或局内处于全局视角/轮盘打开时拦截
+    const bool bAllowedScreen = (Screen == EXiaomaScreen::Playing
+        || Screen == EXiaomaScreen::Paused
+        || Screen == EXiaomaScreen::Lost
+        || Screen == EXiaomaScreen::Won);
+    if (!bAllowedScreen || (Screen == EXiaomaScreen::Playing && (bOverviewToggleState || bWheelOpen)))
     {
         return;
     }

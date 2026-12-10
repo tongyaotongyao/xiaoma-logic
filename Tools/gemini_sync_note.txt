@@ -2,15 +2,17 @@
 # 每次完成功能模块、重大 Bug 修复、阶段性测试或 git commit 后更新本文件。
 
 [本轮阶段总结]
-- 择优融合 feat(cd16a2a) 教学告示石碑、par 容错与 HUD 精简（严格保留 Tab 全局视角与宝箱集齐三星规则）：
-  - 新增 AXiaomaStele：采用风格化牧场木质讲台（/Game/Quaternius/Props/BookStand）+ 顶部悬浮自转金色星标（/Game/Props/HintStar），支持 10 个教学关（第 1/3/6/9/11/13/16/18/21/22 关共 14 块告示牌）按 E 在底部状态栏显示规则提示，只读不进存档。
-  - 更新 Tools/validate_adventure.py 与 Content/Levels/levels.json：保留 chest_route_cells 与 1.3 倍宽松系数，并将教学石碑格一并纳入路线校准，上调第 3/6/9/11/18/21 关 par 容错（全 25 关 0 错误 0 提示）。
-  - 精简左侧 HUD：无宝箱关卡隐藏宝箱行，有宝箱关卡显示进度；底部状态栏与右侧图例继续保留动态键位、Tab 全局视角与读碑/开箱提示。
+- 美术风格统一与氛围升级 + Windows 完整重打包（基于 master，严格保留 Tab 全局视角与集齐宝箱三星规则）：
+  - 模块 1（commit 5f5db52）：Blender 4.0 原创细分高模替换写实障碍物（ObsHayBale 5928 面 / ObsWoodStump 3512 面 / ObsMossRock 2840 面）与立体四叶草（Clover3D 7228 面）；优化 4 种道具俯视辨识度（苹果放大 20%、胡萝卜 45° 斜向悬浮、四叶草与提示星立体化 + 径向渐变半透明底光圈 M_XiaomaPickupGlow）；棋盘规则提示线改为柔和半透明浅金指示线（M_XiaomaSoftHintLine）。
+  - 模块 2（commit ef03f0c）：重构 Tools/create_ponies.py，生成 6 只高平滑度细分曲面双色小马（单只 81,080 三角面、9 材质槽：柔和马卡龙浅色马身 + 鲜明主色鬃毛/尾巴/马鞍/丝带 + 金色铃铛与腮红），包围盒与原版 100% 对齐，完整保留待机/召唤/轻抚/欢呼动画。
+  - 模块 3（commit 73cbf74）：替换蝴蝶白矩形为上下双翅带尾突剪影 + 触角细身模型（ButterflyWingL 520 面 + ButterflyBody 1836 面）及 3 色渐变花纹材质（暖黄/天蓝/粉白）；新增 40 片轻量级飘落花瓣/落叶系统（Petal3D 320 面，默认春日粉白花瓣，预留秋日金黄落叶开关），严格避开棋盘正上方核心视线，低画质自动减量至 15 片。
+  - 模块 4（本提交）：修复失败/暂停界面点击重开被拦截问题、修复未挖出地下宝箱冒金光剧透问题、切屏自动清理 PlayerController 按键状态防吞键；更新 CREDITS.md；完成全量测试、Windows 重打包（Builds/AdventureLatest，含上一轮 e75ba61 的 10 关教学告示石碑）与 8 图实机重拍及云盘同步。
 
 [测试与运行指标]
 - Python 单元测试 (python -m unittest discover -s Tests -v)：87 项全部通过 (OK)。
 - 关卡校验脚本 (python Tools/validate_adventure.py --quiet)：全部 25 关通过，0 处提示。
 - UE 自动化关卡测试 (XiaomaLogic.Puzzle.AllLevels)：EXIT CODE 0 通过。
+- Windows 完整打包 (RunUAT BuildCookRun -> Builds/AdventureLatest)：BUILD SUCCESSFUL (ExitCode=0, 1037 Packages)。
 
 [遗留问题 / 下一步]
-- 已同步至 Google Drive XiaomaSync。
+- 最新 Windows 可执行包、全部源码与 8 张最新实机截图已同步至 Google Drive XiaomaSync，等待用户验收。

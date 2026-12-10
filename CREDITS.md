@@ -11,6 +11,7 @@
 | **角色与小怪骨骼** | KayKit Adventurers 2.0 (`Ranger`) & Character Pack: Skeletons 1.0 (`Skeleton_Rogue`) + `Rig_Medium` 动画集 | Kay Lousberg (https://kaylousberg.com) | CC0 1.0 | 主角骨骼与动作、捣蛋鬼骨骼与动作 (`/Game/Characters`) |
 | **幻想与通用道具** | KayKit Dungeon / Medieval / Nature Packs | Kay Lousberg (https://kaylousberg.com) | CC0 1.0 | 宝箱、木箱、部分石块与辅助装饰 (`/Game/Vendor/KayKit`) |
 | **程序化网格与冰面材质** | 自研 Python 生成网格 (`Apple`, `HintStar`, `WoodBridge`) 与 `M_XiaomaIce` | 本项目原创生成 (`Tools/build_and_import_props.py`) | CC0 / MIT | 3D 苹果、五角星、木桥板与冰面半透白霜材质 (`/Game/Props`, `/Game/Materials`) |
+| **风格化细分高模与氛围材质** | Blender 4.0 原创细分平滑模型（`ObsHayBale`, `ObsWoodStump`, `ObsMossRock`, `Clover3D`, `Pony_Blue..Mint`, `ButterflyWingL/Body`, `Petal3D`）及柔和渐变材质 | 本项目原创生成 (`Tools/blender_build_m1_props.py`, `Tools/create_ponies.py`, `Tools/blender_build_m3_fx_meshes.py`) | CC0 / MIT | 牧场障碍物、立体四叶草、高平滑双色六色小马、双翅尾突蝴蝶、飘落花瓣/落叶、半透明浅金指示线与道具径向微光圈 (`/Game/Props`, `/Game/Ponies`, `/Game/Materials`) |
 | **角色模型** | Ultimate Stylized Character Pack | Quaternius | CC0 1.0 | 草帽小人主角模型 (`/Game/Vendor/Characters`) |
 | **写实高精度草地纹理** | `Grass_005` / `Stylized_Grass` PBR Textures | Poly Haven (https://polyhaven.com) | CC0 1.0 | 地面 PBR 漫反射、法线与粗糙度贴图，以及高密草叶簇纹理 (`/Game/Vendor/PolyHaven`) |
 
