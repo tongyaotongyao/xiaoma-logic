@@ -1,5 +1,6 @@
-"""Create six small, original low-poly pony pieces for the logic board."""
+"""使用 Blender 4.0 生成高平滑度、细分曲面、精致双色配色的六色风格化 Q 版小马 GLB 模型。"""
 
+import math
 from pathlib import Path
 
 import bpy
@@ -9,72 +10,177 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "Content" / "ImportSource" / "Ponies"
 OUTPUT.mkdir(parents=True, exist_ok=True)
 
+# 精致双色方案：柔和马卡龙浅色马身 + 鲜明对应主色鬃毛/尾巴/马鞍丝带，
+# 兼顾童话质感与高空俯视下的六色高辨识度。
 PALETTE = {
-    "Blue": (0.28, 0.60, 0.95, 1),
-    "Brown": (0.57, 0.35, 0.22, 1),
-    "Pink": (0.98, 0.52, 0.73, 1),
-    "Red": (0.88, 0.30, 0.36, 1),
-    "Yellow": (0.98, 0.77, 0.27, 1),
-    "Mint": (0.35, 0.85, 0.69, 1),
+    "Blue": {
+        "coat": (0.64, 0.82, 0.98, 1.0),
+        "accent": (0.20, 0.48, 0.88, 1.0),
+        "saddle": (0.14, 0.36, 0.76, 1.0),
+        "blush": (0.98, 0.68, 0.74, 1.0),
+    },
+    "Brown": {
+        "coat": (0.82, 0.66, 0.50, 1.0),
+        "accent": (0.48, 0.27, 0.14, 1.0),
+        "saddle": (0.66, 0.34, 0.16, 1.0),
+        "blush": (0.94, 0.62, 0.58, 1.0),
+    },
+    "Pink": {
+        "coat": (0.99, 0.78, 0.88, 1.0),
+        "accent": (0.92, 0.34, 0.60, 1.0),
+        "saddle": (0.86, 0.26, 0.52, 1.0),
+        "blush": (0.98, 0.50, 0.66, 1.0),
+    },
+    "Red": {
+        "coat": (0.96, 0.62, 0.62, 1.0),
+        "accent": (0.82, 0.18, 0.24, 1.0),
+        "saddle": (0.72, 0.14, 0.20, 1.0),
+        "blush": (0.98, 0.44, 0.46, 1.0),
+    },
+    "Yellow": {
+        "coat": (0.99, 0.88, 0.52, 1.0),
+        "accent": (0.94, 0.62, 0.12, 1.0),
+        "saddle": (0.88, 0.52, 0.10, 1.0),
+        "blush": (0.98, 0.66, 0.54, 1.0),
+    },
+    "Mint": {
+        "coat": (0.68, 0.94, 0.84, 1.0),
+        "accent": (0.16, 0.72, 0.54, 1.0),
+        "saddle": (0.12, 0.60, 0.46, 1.0),
+        "blush": (0.96, 0.70, 0.74, 1.0),
+    },
 }
 
 
-def material(name, rgba, roughness=0.7):
+def material(name, rgba, roughness=0.66, metallic=0.0):
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = rgba
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
-    bsdf.inputs["Base Color"].default_value = rgba
-    bsdf.inputs["Roughness"].default_value = roughness
+    if bsdf:
+        bsdf.inputs["Base Color"].default_value = rgba
+        bsdf.inputs["Roughness"].default_value = roughness
+        bsdf.inputs["Metallic"].default_value = metallic
     return mat
 
 
-def sphere(name, location, scale, mat, segments=12, rings=8):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=rings, location=location)
+def finalize_part(obj, mat, subsurf_levels=1):
+    obj.data.materials.append(mat)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.shade_smooth()
+    if subsurf_levels > 0:
+        mod = obj.modifiers.new(name="Subsurf", type="SUBSURF")
+        mod.levels = subsurf_levels
+        mod.render_levels = subsurf_levels
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    obj.select_set(False)
+    return obj
+
+
+def sphere(name, location, scale, mat, rot=(0, 0, 0), segments=18, rings=12, subsurf=1):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=rings, location=location, rotation=rot)
     obj = bpy.context.object
     obj.name = name
     obj.scale = scale
-    obj.data.materials.append(mat)
-    return obj
+    return finalize_part(obj, mat, subsurf)
 
 
-def cone(name, location, radius1, radius2, depth, mat, vertices=8):
-    bpy.ops.mesh.primitive_cone_add(vertices=vertices, radius1=radius1,
-                                    radius2=radius2, depth=depth, location=location)
+def rounded_limb(name, location, r_bot, r_top, depth, mat, rot=(0, 0, 0), vertices=16, subsurf=1):
+    bpy.ops.mesh.primitive_cone_add(
+        vertices=vertices, radius1=r_bot, radius2=r_top, depth=depth, location=location, rotation=rot
+    )
     obj = bpy.context.object
     obj.name = name
-    obj.data.materials.append(mat)
-    return obj
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.bevel(offset=min(r_bot, r_top) * 0.22, segments=3, affect="EDGES")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return finalize_part(obj, mat, subsurf)
 
 
-def build(name, colour):
+def build(name, scheme):
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
-    coat = material(f"Pony_{name}_Coat", colour)
-    pale = material(f"Pony_{name}_Muzzle", tuple(min(1, c * 0.55 + 0.45) for c in colour[:3]) + (1,))
-    mane = material(f"Pony_{name}_Mane", tuple(max(0, c * 0.46) for c in colour[:3]) + (1,))
-    hoof = material(f"Pony_{name}_Hoof", (0.18, 0.20, 0.24, 1))
-    white = material("Pony_EyeWhite", (1, 1, 1, 1))
-    dark = material("Pony_Eye", (0.025, 0.03, 0.05, 1), 0.25)
+    for m in list(bpy.data.meshes):
+        bpy.data.meshes.remove(m)
+    for mat in list(bpy.data.materials):
+        bpy.data.materials.remove(mat)
+
+    coat = material(f"Pony_{name}_Coat", scheme["coat"], roughness=0.68)
+    muzzle = material(f"Pony_{name}_Muzzle", (0.98, 0.94, 0.88, 1.0), roughness=0.72)
+    mane = material(f"Pony_{name}_Mane", scheme["accent"], roughness=0.58)
+    saddle = material(f"Pony_{name}_Saddle", scheme["saddle"], roughness=0.52)
+    trim = material(f"Pony_{name}_Trim", (0.98, 0.86, 0.44, 1.0), roughness=0.38, metallic=0.18)
+    blush = material(f"Pony_{name}_Blush", scheme["blush"], roughness=0.75)
+    hoof = material(f"Pony_{name}_Hoof", (0.28, 0.22, 0.20, 1.0), roughness=0.45)
+    white = material("Pony_EyeWhite", (1.0, 1.0, 1.0, 1.0), roughness=0.22)
+    dark = material("Pony_Eye", (0.04, 0.04, 0.07, 1.0), roughness=0.12)
 
     parts = []
-    parts.append(sphere("Body", (0, 0.04, 0.70), (0.36, 0.53, 0.34), coat))
-    parts.append(sphere("Neck", (0, -0.36, 0.84), (0.29, 0.28, 0.40), coat))
-    parts.append(sphere("Head", (0, -0.54, 1.18), (0.35, 0.32, 0.33), coat))
-    parts.append(sphere("Muzzle", (0, -0.82, 1.06), (0.24, 0.19, 0.16), pale))
+    # 1. 圆润躯干 + 饱满臀部与胸口
+    parts.append(sphere("Body", (0, 0.04, 0.70), (0.37, 0.54, 0.35), coat))
+    parts.append(sphere("Chest", (0, -0.32, 0.74), (0.31, 0.26, 0.30), coat))
+    parts.append(sphere("Rump", (0, 0.36, 0.72), (0.34, 0.28, 0.31), coat))
+
+    # 2. 颈部 + 精致彩色颈部丝带围巾
+    parts.append(sphere("Neck", (0, -0.36, 0.88), (0.27, 0.26, 0.38), coat, rot=(0.24, 0, 0)))
+    bpy.ops.mesh.primitive_torus_add(
+        major_radius=0.265, minor_radius=0.055,
+        major_segments=32, minor_segments=14,
+        location=(0, -0.35, 0.84), rotation=(0.32, 0, 0)
+    )
+    parts.append(finalize_part(bpy.context.object, saddle, 1))
+    # 丝带前方金色小铃铛/徽扣
+    parts.append(sphere("RibbonBell", (0, -0.60, 0.76), (0.068, 0.068, 0.068), trim, segments=20, rings=14, subsurf=1))
+
+    # 3. 精致圆润小马鞍 + 金色鞍边
+    parts.append(sphere("SaddlePad", (0, 0.06, 0.84), (0.39, 0.33, 0.23), saddle))
+    parts.append(sphere("SaddleTrim", (0, 0.06, 0.82), (0.405, 0.345, 0.16), trim))
+
+    # 4. Q版圆润头部 + 奶油口鼻 + 可爱腮红
+    parts.append(sphere("Head", (0, -0.54, 1.20), (0.36, 0.33, 0.34), coat))
+    parts.append(sphere("Muzzle", (0, -0.83, 1.07), (0.25, 0.19, 0.165), muzzle))
+    for sx in (-1, 1):
+        parts.append(sphere("Blush", (sx * 0.25, -0.76, 1.11), (0.085, 0.045, 0.055), blush, segments=18, rings=12, subsurf=1))
+
+    # 5. 四肢与圆润小蹄子
     for x in (-0.23, 0.23):
-        for y in (-0.30, 0.39):
-            parts.append(cone("Leg", (x, y, 0.34), 0.13, 0.095, 0.58, coat))
-            parts.append(sphere("Hoof", (x, y - 0.025, 0.08), (0.145, 0.16, 0.10), hoof))
-    for x in (-0.23, 0.23):
-        parts.append(cone("Ear", (x, -0.51, 1.49), 0.12, 0.025, 0.30, coat))
-        parts.append(sphere("EyeWhite", (x * 1.14, -0.785, 1.22), (0.08, 0.04, 0.10), white))
-        parts.append(sphere("Pupil", (x * 1.15, -0.822, 1.22), (0.045, 0.025, 0.066), dark))
-        parts.append(sphere("Sparkle", (x * 1.15 - 0.018, -0.843, 1.25), (0.015, 0.012, 0.018), white))
-    for index, y in enumerate((-0.52, -0.33, -0.14)):
-        parts.append(sphere("Mane", (0, y, 1.48 - index * 0.025), (0.20, 0.16, 0.13), mane))
-    parts.append(sphere("TailBase", (0, 0.56, 0.79), (0.13, 0.22, 0.14), mane))
-    parts.append(sphere("TailTip", (0, 0.76, 0.98), (0.16, 0.13, 0.19), mane))
+        for y in (-0.30, 0.38):
+            parts.append(rounded_limb("Leg", (x, y, 0.35), 0.125, 0.10, 0.56, coat))
+            parts.append(sphere("Hoof", (x, y - 0.02, 0.085), (0.145, 0.16, 0.10), hoof, segments=22, rings=14, subsurf=1))
+
+    # 6. 尖圆双耳（含内耳浅色）+ 亮眼
+    for sx in (-1, 1):
+        x = sx * 0.23
+        parts.append(rounded_limb("EarOuter", (x, -0.50, 1.50), 0.115, 0.032, 0.28, coat, rot=(-0.12, sx * 0.18, 0)))
+        parts.append(rounded_limb("EarInner", (x * 0.96, -0.535, 1.49), 0.072, 0.018, 0.21, muzzle, rot=(-0.12, sx * 0.18, 0)))
+        parts.append(sphere("EyeWhite", (x * 1.14, -0.80, 1.24), (0.086, 0.042, 0.105), white, segments=20, rings=14, subsurf=1))
+        parts.append(sphere("Pupil", (x * 1.15, -0.835, 1.24), (0.050, 0.028, 0.072), dark, segments=18, rings=12, subsurf=1))
+        parts.append(sphere("Sparkle", (x * 1.15 - 0.018, -0.858, 1.275), (0.018, 0.014, 0.022), white, segments=14, rings=10, subsurf=0))
+
+    # 7. 多簇波浪状蓬松鬃毛（刘海 + 颈背鬃毛）
+    mane_clusters = [
+        ((0.0, -0.72, 1.46), (0.17, 0.16, 0.12), (0.25, 0, 0)),
+        ((0.08, -0.66, 1.49), (0.14, 0.15, 0.12), (0.15, 0.2, 0)),
+        ((0.0, -0.52, 1.52), (0.21, 0.18, 0.14), (0.0, 0, 0)),
+        ((0.0, -0.34, 1.45), (0.20, 0.19, 0.15), (-0.18, 0, 0)),
+        ((0.0, -0.22, 1.30), (0.18, 0.17, 0.15), (-0.30, 0, 0)),
+        ((0.0, -0.14, 1.12), (0.16, 0.16, 0.14), (-0.35, 0, 0)),
+    ]
+    for idx, (loc, scl, rot) in enumerate(mane_clusters):
+        parts.append(sphere(f"Mane_{idx}", loc, scl, mane, rot=rot))
+
+    # 8. 蓬松大弧度翘尾
+    tail_clusters = [
+        ((0.0, 0.56, 0.80), (0.14, 0.22, 0.15), (0.25, 0, 0)),
+        ((0.0, 0.72, 0.92), (0.18, 0.19, 0.20), (0.45, 0, 0)),
+        ((0.0, 0.82, 1.07), (0.16, 0.15, 0.18), (0.60, 0, 0)),
+        ((0.0, 0.85, 0.78), (0.14, 0.15, 0.17), (-0.20, 0, 0)),
+    ]
+    for idx, (loc, scl, rot) in enumerate(tail_clusters):
+        parts.append(sphere(f"Tail_{idx}", loc, scl, mane, rot=rot))
 
     bpy.ops.object.select_all(action="DESELECT")
     for obj in parts:
@@ -85,11 +191,26 @@ def build(name, colour):
     piece = bpy.context.object
     piece.name = f"SM_Pony_{name}"
     bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+
+    # 精确贴地 Z=0
+    min_z = min((piece.matrix_world @ v.co).z for v in piece.data.vertices)
+    for v in piece.data.vertices:
+        v.co.z -= min_z
+    piece.data.update()
+    bpy.ops.object.shade_smooth()
+
     target = OUTPUT / f"Pony_{name}.glb"
-    bpy.ops.export_scene.gltf(filepath=str(target), export_format="GLB",
-                              use_selection=True, export_apply=True)
-    print(f"PONY {name}: {len(piece.data.polygons)} triangles -> {target}")
+    bpy.ops.export_scene.gltf(
+        filepath=str(target),
+        export_format="GLB",
+        use_selection=True,
+        export_apply=True,
+        export_normals=True,
+    )
+    print(f"[M2-PONY] {name}: verts={len(piece.data.vertices)}, polys={len(piece.data.polygons)} -> {target.name}")
 
 
-for name, colour in PALETTE.items():
-    build(name, colour)
+if __name__ == "__main__":
+    for name, scheme in PALETTE.items():
+        build(name, scheme)
+    print("[M2-PONY] All 6 high-smooth stylized ponies exported.")
