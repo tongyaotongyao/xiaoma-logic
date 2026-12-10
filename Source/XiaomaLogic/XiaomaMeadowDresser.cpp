@@ -391,37 +391,57 @@ void AXiaomaMeadowDresser::PopulateMeadow()
         }
     }
 
-    if (CubeMesh && StylizedMat)
+    // 升级后的风格化蝴蝶：上下双翅带尾突 + 细身触角，3 种柔和花纹材质
     {
-        const FLinearColor WingColors[3] = {
-            FLinearColor(0.55f, 0.85f, 1.0f),
-            FLinearColor(1.0f, 0.65f, 0.82f),
-            FLinearColor(1.0f, 0.92f, 0.45f)
+        UStaticMesh* WingAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/ButterflyWingL.ButterflyWingL"));
+        UStaticMesh* BodyAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/ButterflyBody.ButterflyBody"));
+        const TCHAR* WingMatPaths[3] = {
+            TEXT("/Game/Materials/MI_Butterfly_Yellow.MI_Butterfly_Yellow"),
+            TEXT("/Game/Materials/MI_Butterfly_SkyBlue.MI_Butterfly_SkyBlue"),
+            TEXT("/Game/Materials/MI_Butterfly_PinkWhite.MI_Butterfly_PinkWhite")
         };
         const FVector Centers[3] = {
-            FVector(-120.f, 260.f, 115.f),
-            FVector(690.f, 340.f, 125.f),
-            FVector(280.f, 675.f, 110.f)
+            FVector(-140.f, 260.f, 118.f),
+            FVector(710.f, 340.f, 128.f),
+            FVector(280.f, 690.f, 114.f)
         };
         for (int32 b = 0; b < 3; ++b)
         {
             FButterfly Bf;
             Bf.Center = Centers[b];
             Bf.RadiusX = 140.f + b * 25.f;
-            Bf.RadiusY = 180.f - b * 20.f;
+            Bf.RadiusY = 175.f - b * 18.f;
             Bf.BaseZ = Centers[b].Z;
-            Bf.Speed = 0.52f + b * 0.11f;
+            Bf.Speed = 0.48f + b * 0.10f;
             Bf.Phase = b * 2.1f;
+            Bf.WingScale = 0.36f + (b == 1 ? 0.04f : 0.f);
 
-            UMaterialInstanceDynamic* WingMat = UMaterialInstanceDynamic::Create(StylizedMat, this);
-            WingMat->SetVectorParameterValue(TEXT("Color"), WingColors[b]);
-            WingMat->SetScalarParameterValue(TEXT("RimStrength"), 0.65f);
+            UMaterialInterface* WingMat = LoadObject<UMaterialInterface>(nullptr, WingMatPaths[b]);
+            if (!WingMat && StylizedMat)
+            {
+                WingMat = StylizedMat;
+            }
+
+            if (BodyAsset)
+            {
+                UStaticMeshComponent* BodyComp = NewObject<UStaticMeshComponent>(this, *FString::Printf(TEXT("ButterflyBody_%d"), b));
+                BodyComp->SetStaticMesh(BodyAsset);
+                BodyComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                BodyComp->SetCastShadow(false);
+                BodyComp->SetupAttachment(RootComponent);
+                BodyComp->RegisterComponent();
+                AddInstanceComponent(BodyComp);
+                Bf.BodyMesh = BodyComp;
+            }
 
             auto MakeWing = [&](const TCHAR* Name) -> UStaticMeshComponent*
             {
                 UStaticMeshComponent* W = NewObject<UStaticMeshComponent>(this, Name);
-                W->SetStaticMesh(CubeMesh);
-                W->SetMaterial(0, WingMat);
+                W->SetStaticMesh(WingAsset ? WingAsset : CubeMesh);
+                if (WingMat)
+                {
+                    W->SetMaterial(0, WingMat);
+                }
                 W->SetCollisionEnabled(ECollisionEnabled::NoCollision);
                 W->SetCastShadow(false);
                 W->SetupAttachment(RootComponent);
@@ -433,6 +453,67 @@ void AXiaomaMeadowDresser::PopulateMeadow()
             Bf.RightWing = MakeWing(*FString::Printf(TEXT("ButterflyR_%d"), b));
             Butterflies.Add(Bf);
         }
+    }
+
+    // 新增轻量级飘落花瓣 / 落叶系统（40 片，严格避开棋盘正上方核心区域以免遮挡视线）
+    if (UStaticMesh* PetalMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/Petal3D.Petal3D")))
+    {
+        PetalISMC = NewObject<UInstancedStaticMeshComponent>(this, TEXT("FallingPetalISMC"));
+        PetalISMC->SetStaticMesh(PetalMesh);
+        PetalISMC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        PetalISMC->SetCastShadow(false);
+        PetalISMC->SetupAttachment(RootComponent);
+        PetalISMC->RegisterComponent();
+        AddInstanceComponent(PetalISMC);
+        SetUseAutumnLeaves(bUseAutumnLeaves);
+
+        FallingPetals.Reset();
+        constexpr int32 TotalPetals = 40;
+        for (int32 i = 0; i < TotalPetals; ++i)
+        {
+            // 在棋盘四周草地与木台上空采样，剔除棋盘正上方 [-90, 670] x [-90, 670] 核心区
+            float PX = 0.f;
+            float PY = 0.f;
+            for (int32 Attempt = 0; Attempt < 24; ++Attempt)
+            {
+                PX = Rng.FRandRange(-520.f, 1080.f);
+                PY = Rng.FRandRange(-420.f, 1060.f);
+                const bool bOverBoard = (PX > -90.f && PX < 670.f && PY > -90.f && PY < 670.f);
+                if (!bOverBoard)
+                {
+                    break;
+                }
+            }
+            FFallingPetal P;
+            P.SpawnOrigin = FVector(PX, PY, Rng.FRandRange(340.f, 520.f));
+            P.FallSpeed = Rng.FRandRange(38.f, 62.f);
+            P.DriftX = Rng.FRandRange(14.f, 28.f);
+            P.DriftY = Rng.FRandRange(-20.f, -8.f);
+            P.SwirlRadius = Rng.FRandRange(18.f, 36.f);
+            P.SwirlSpeed = Rng.FRandRange(1.2f, 2.2f);
+            P.Phase = Rng.FRandRange(0.f, 6.283f);
+            P.BaseScale = Rng.FRandRange(0.36f, 0.56f);
+            P.CycleHeight = P.SpawnOrigin.Z - 16.f;
+            FallingPetals.Add(P);
+            PetalISMC->AddInstance(FTransform(FRotator::ZeroRotator, P.SpawnOrigin, FVector(P.BaseScale)));
+        }
+        ActivePetalCount = TotalPetals;
+    }
+}
+
+void AXiaomaMeadowDresser::SetUseAutumnLeaves(bool bAutumn)
+{
+    bUseAutumnLeaves = bAutumn;
+    if (!PetalISMC)
+    {
+        return;
+    }
+    const TCHAR* MatPath = bUseAutumnLeaves
+        ? TEXT("/Game/Materials/MI_Falling_AutumnLeaf.MI_Falling_AutumnLeaf")
+        : TEXT("/Game/Materials/MI_Falling_SpringPetal.MI_Falling_SpringPetal");
+    if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, MatPath))
+    {
+        PetalISMC->SetMaterial(0, Mat);
     }
 }
 
@@ -462,7 +543,7 @@ void AXiaomaMeadowDresser::Tick(float DeltaSeconds)
         PollenISMC->BatchUpdateInstancesTransforms(0, PUpdated, false, true, false);
     }
 
-    // 蝴蝶沿椭圆/8字轨迹飞舞与高频扇翅
+    // 蝴蝶沿椭圆/8字轨迹飞舞与自然舒展扇翅（带蝶身触角 + 镜像双翅）
     for (const FButterfly& Bf : Butterflies)
     {
         if (!Bf.LeftWing || !Bf.RightWing)
@@ -477,14 +558,58 @@ void AXiaomaMeadowDresser::Tick(float DeltaSeconds)
         const float VelX = FMath::Cos(T) * Bf.RadiusX * Bf.Speed;
         const float VelY = FMath::Cos(T * 2.f) * Bf.RadiusY * 1.1f * Bf.Speed;
         const float HeadingYaw = FMath::RadiansToDegrees(FMath::Atan2(VelY, VelX));
-        const float Flap = FMath::Sin(Time * 22.f + Bf.Phase) * 38.f;
+        const float Flap = 8.f + FMath::Sin(Time * 16.f + Bf.Phase) * 34.f;
+        const float S = Bf.WingScale;
 
-        const FRotator BodyRot(0.f, HeadingYaw, 0.f);
-        const FVector RightDir = BodyRot.RotateVector(FVector(0.f, 7.f, 0.f));
-        Bf.LeftWing->SetRelativeLocationAndRotation(Pos - RightDir, FRotator(0.f, HeadingYaw, Flap));
-        Bf.LeftWing->SetRelativeScale3D(FVector(0.14f, 0.11f, 0.015f));
-        Bf.RightWing->SetRelativeLocationAndRotation(Pos + RightDir, FRotator(0.f, HeadingYaw, -Flap));
-        Bf.RightWing->SetRelativeScale3D(FVector(0.14f, 0.11f, 0.015f));
+        if (Bf.BodyMesh)
+        {
+            Bf.BodyMesh->SetRelativeLocationAndRotation(Pos, FRotator(6.f, HeadingYaw, 0.f));
+            Bf.BodyMesh->SetRelativeScale3D(FVector(S));
+        }
+        // 左翅向 -Y 展开，右翅通过 Y 负缩放精确对称向 +Y 展开，枢轴居中贴合蝶身
+        Bf.LeftWing->SetRelativeLocationAndRotation(Pos, FRotator(6.f, HeadingYaw, Flap));
+        Bf.LeftWing->SetRelativeScale3D(FVector(S, S, S));
+        Bf.RightWing->SetRelativeLocationAndRotation(Pos, FRotator(6.f, HeadingYaw, -Flap));
+        Bf.RightWing->SetRelativeScale3D(FVector(S, -S, S));
+    }
+
+    // 轻量级春日花瓣 / 秋日落叶飘落（斜向微风 + 螺旋摆动 + 落地渐隐）
+    if (PetalISMC && FallingPetals.Num() > 0)
+    {
+        TArray<FTransform> Updated;
+        Updated.SetNumUninitialized(FallingPetals.Num());
+        for (int32 i = 0; i < FallingPetals.Num(); ++i)
+        {
+            if (i >= ActivePetalCount)
+            {
+                Updated[i] = FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -500.f), FVector::ZeroVector);
+                continue;
+            }
+            const FFallingPetal& P = FallingPetals[i];
+            const float CycleDur = FMath::Max(1.f, P.CycleHeight / P.FallSpeed);
+            const float LocalT = FMath::Fmod(Time + P.Phase * 2.5f, CycleDur);
+            const float Progress = LocalT / CycleDur; // 0(高空) -> 1(落地)
+            const float Z = P.SpawnOrigin.Z - Progress * P.CycleHeight;
+            const float SwirlAng = LocalT * P.SwirlSpeed + P.Phase;
+            const float X = P.SpawnOrigin.X + P.DriftX * LocalT + FMath::Sin(SwirlAng) * P.SwirlRadius;
+            const float Y = P.SpawnOrigin.Y + P.DriftY * LocalT + FMath::Cos(SwirlAng * 0.85f) * P.SwirlRadius;
+            const FRotator Rot(
+                FMath::Sin(SwirlAng * 1.4f) * 32.f,
+                FMath::RadiansToDegrees(SwirlAng * 1.1f),
+                FMath::Cos(SwirlAng * 1.2f) * 26.f);
+            // 顶部淡入 8% 与落地前渐隐 15%
+            float Fade = 1.f;
+            if (Progress < 0.08f)
+            {
+                Fade = Progress / 0.08f;
+            }
+            else if (Progress > 0.85f)
+            {
+                Fade = FMath::Clamp((1.f - Progress) / 0.15f, 0.f, 1.f);
+            }
+            Updated[i] = FTransform(Rot, FVector(X, Y, Z), FVector(P.BaseScale * Fade));
+        }
+        PetalISMC->BatchUpdateInstancesTransforms(0, Updated, false, true, false);
     }
 }
 
@@ -510,5 +635,7 @@ void AXiaomaMeadowDresser::ApplyQualityPreset(int32 Preset)
     {
         PollenISMC->SetVisibility(!bLow, false);
     }
+    // 三档画质联动花瓣数量：低画质 15 片，中/高画质完整 40 片
+    ActivePetalCount = bLow ? 15 : FMath::Min(40, FallingPetals.Num());
     SetActorTickEnabled(true);
 }
