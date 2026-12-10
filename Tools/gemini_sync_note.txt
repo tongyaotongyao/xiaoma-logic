@@ -2,19 +2,15 @@
 # 每次完成功能模块、重大 Bug 修复、阶段性测试或 git commit 后更新本文件。
 
 [本轮阶段总结]
-- 模块 1（commit 81fdd27）：捣蛋鬼升级为 KayKit Skeleton_Rogue 骨骼动画模型，接入 Walk/Run/Idle/Attack 状态切换、局部前向角自校验与深紫/红冲击粒子。
-- 模块 2（commit 621a56b）：主角升级为 KayKit Ranger1 骨骼动画模型（head 插槽挂载风格化草帽），接入 Idle/Walk/Run/Slide/Interact/Hit/Celebrate 7 态动作与冰晶微粒，彻底删除废弃 CameraBoom/FollowCamera/UpdateCamera 僵尸代码。
-- 模块 3（commit 9918325）：生成并导入 3D 苹果/立体五角星/木桥模型与 M_XiaomaIce 半透白霜冰面材质；修复 Clover 悬浮高度跳变；补齐拾取爆发粒子、宝箱周期微闪与开箱粒子、推箱尘土、木桥 0.28s 倾斜塌陷动画、围栏 0.30s 沉降开门动画、X 标记 0.18s 弹性弹入动画。
-- 模块 4（commit e94e37e）：修复 R 键跨界面误重开、移除设置页失效视角按钮、过滤长按重复事件、修复 GrantItemReward 音效双播并补齐撤销/标X/请回/塌桥/开门音效、修复音量滑条高频写盘、选关界面升级为悬绳木板并显示真实 1~3 星、底部提示动态化、移除 6,300+ 植被实例 CPU 每帧遍历并修复 EndPlay 定时器清理。
-- 模块 5：扩展 capture_showcase.bat 至 8 张实机截图（含选关界面 latest_levels.png、第 18 关木桥 lvl18_bridge.png、第 21 关围栏 lvl21_gate.png），更新 CREDITS.md 并完成全量无图数据校验与 Google Drive XiaomaSync 同步。
+- 择优融合 feat(cd16a2a) 教学告示石碑、par 容错与 HUD 精简（严格保留 Tab 全局视角与宝箱集齐三星规则）：
+  - 新增 AXiaomaStele：采用风格化牧场木质讲台（/Game/Quaternius/Props/BookStand）+ 顶部悬浮自转金色星标（/Game/Props/HintStar），支持 10 个教学关（第 1/3/6/9/11/13/16/18/21/22 关共 14 块告示牌）按 E 在底部状态栏显示规则提示，只读不进存档。
+  - 更新 Tools/validate_adventure.py 与 Content/Levels/levels.json：保留 chest_route_cells 与 1.3 倍宽松系数，并将教学石碑格一并纳入路线校准，上调第 3/6/9/11/18/21 关 par 容错（全 25 关 0 错误 0 提示）。
+  - 精简左侧 HUD：无宝箱关卡隐藏宝箱行，有宝箱关卡显示进度；底部状态栏与右侧图例继续保留动态键位、Tab 全局视角与读碑/开箱提示。
 
 [测试与运行指标]
-- Python 单元测试 (python -m unittest discover -s Tests -v)：86 项全部通过 (OK)。
-- UE 自动化关卡测试 (XiaomaLogic.Puzzle.AllLevels)：Result={成功}，0 错误。
-- 主角 Ranger1 骨骼动作时长：Idle 1.07s / Walk 1.07s / Run 0.80s / Slide 1.07s / Interact 1.30s / Hit 0.67s / Cheer 1.67s。
-- 捣蛋鬼 Skeleton_Rogue 骨骼动作时长：Move 0.80s / Idle 2.13s / Attack 1.07s。
-- 1920x1080 高画质实机基准：AvgFPS=53.70, AvgFrameMs=18.62ms, P99FrameMs=20.56ms。
-- 8 张最新实机截图全部生成且文件体积在 897KB ~ 989KB 之间（均 > 50KB）。
+- Python 单元测试 (python -m unittest discover -s Tests -v)：87 项全部通过 (OK)。
+- 关卡校验脚本 (python Tools/validate_adventure.py --quiet)：全部 25 关通过，0 处提示。
+- UE 自动化关卡测试 (XiaomaLogic.Puzzle.AllLevels)：EXIT CODE 0 通过。
 
 [遗留问题 / 下一步]
-- 已全部同步至 Google Drive XiaomaSync，等待用户亲自看图验收。
+- 已同步至 Google Drive XiaomaSync。

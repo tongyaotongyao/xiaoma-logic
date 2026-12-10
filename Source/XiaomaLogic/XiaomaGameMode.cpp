@@ -13,6 +13,7 @@
 #include "XiaomaPickup.h"
 #include "XiaomaPlayerController.h"
 #include "XiaomaSaveGame.h"
+#include "XiaomaStele.h"
 #include "XiaomaSummonWheel.h"
 #include "Audio.h"
 #include "Camera/CameraActor.h"
@@ -1200,6 +1201,16 @@ void AXiaomaGameMode::SpawnAdventureActors()
             Mechanisms.Add(Gate);
         }
     }
+    // 教学告示石碑无可变状态，追加在有状态机关之后，不改变既有快照顺序
+    for (const FXiaomaSteleDef& SteleDef : Level->Adventure.Steles)
+    {
+        AXiaomaStele* Stele = GetWorld()->SpawnActor<AXiaomaStele>(AXiaomaStele::StaticClass());
+        if (Stele)
+        {
+            Stele->SetupStele(SteleDef, Board->GetCellWorldLocation(SteleDef.Cell));
+            Mechanisms.Add(Stele);
+        }
+    }
     NotifyMechanismsBoardChanged();
     RefreshPushPlates(false);
 }
@@ -1280,8 +1291,8 @@ void AXiaomaGameMode::StartLevel(int32 LevelNumber)
     const FString KeyF = GetKeyForAction(EXiaomaBindAction::Mark).GetDisplayName().ToString();
     const FString KeyTab = GetKeyForAction(EXiaomaBindAction::Overview).GetDisplayName().ToString();
     const TCHAR* InteractHint = (GetSummonMode() != EXiaomaSummonMode::HoldWheel && GetSummonMode() != EXiaomaSummonMode::ToggleWheel)
-        ? TEXT("召唤/请回小马或开箱")
-        : TEXT("打开召唤轮盘或开箱");
+        ? TEXT("召唤/请回小马、读碑或开箱")
+        : TEXT("打开轮盘、读碑或开箱");
     StatusMessage = FString::Printf(TEXT("WASD 移动，%s %s，%s 标记排除，%s 看全局"),
         *KeyE, InteractHint, *KeyF, *KeyTab);
     BoardInputReadyAt = FPlatformTime::Seconds() + 0.25;
@@ -1566,6 +1577,15 @@ void AXiaomaGameMode::InteractPressed()
                     }
                 }
                 if (bShowPrompt && GameWidget)
+                {
+                    GameWidget->Refresh();
+                }
+            }
+            else if (const AXiaomaStele* Stele = Cast<AXiaomaStele>(Mech))
+            {
+                StatusMessage = FString::Printf(TEXT("石碑：%s"), *Stele->GetText());
+                PlaySFX(TEXT("SFX_UIClick"), true);
+                if (GameWidget)
                 {
                     GameWidget->Refresh();
                 }

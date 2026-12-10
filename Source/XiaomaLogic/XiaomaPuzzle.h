@@ -35,6 +35,14 @@ struct FXiaomaItemDef
     FIntPoint Cell = FIntPoint(0, 0);
 };
 
+/** 场上的教学告示石碑：站在对应格按 E 阅读规则提示，不写入存档。解谜石碑属于宝箱 puzzle.stele。 */
+struct FXiaomaSteleDef
+{
+    FString Type = TEXT("notice");
+    FIntPoint Cell = FIntPoint(0, 0);
+    FString Text;
+};
+
 /**
  * 宝箱谜题的一段。组合宝箱（JSON 里的 `puzzle.then`）就是多段按顺序完成：
  * 前一段做完，下一段才开始响应，最后一段完成宝箱才真正打开。
@@ -110,6 +118,7 @@ struct FXiaomaAdventureData
     int32 ParSteps = 22;
     int32 StartLives = 3;
     TArray<FXiaomaItemDef> Items;
+    TArray<FXiaomaSteleDef> Steles;
     TArray<FXiaomaChestDef> Chests;
     /** 静态障碍：占据整格，主角不能进入，也不能召唤小马 */
     TArray<FIntPoint> Obstacles;

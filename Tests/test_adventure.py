@@ -49,8 +49,9 @@ class AdventureDataTests(unittest.TestCase):
             ice = {va.as_cell(cell) for cell in adventure(level).get("ice") or []}
             bridges = {va.as_cell(cell) for cell in adventure(level).get("bridges") or []}
             # 三星要求集齐宝箱，所以 par 的目标不只是 6 个正解格，
-            # 还要包含宝箱谜题里必须踩到的格子（见 chest_route_cells）
-            targets = solution_cells(level) | set(va.chest_route_cells(adventure(level).get("chests")))
+            # 还要包含宝箱谜题里必须踩到的格子（见 chest_route_cells）与教学告示石碑格
+            stele_cells = {tuple(stele["cell"]) for stele in adventure(level).get("steles") or []}
+            targets = solution_cells(level) | set(va.chest_route_cells(adventure(level).get("chests"))) | stele_cells
             minimum = va.min_steps(adventure(level)["start"], targets,
                                    walkable, ice, bridges, gates_of(level))
             self.assertIsNotNone(minimum, level["id"])
@@ -79,6 +80,15 @@ class AdventureDataTests(unittest.TestCase):
         for level in DATA["levels"][:5]:
             for key in va.UNIMPLEMENTED_KEYS:
                 self.assertFalse(adventure(level).get(key), (level["id"], key))
+
+    def test_notice_steles_introduce_each_new_mechanic(self):
+        expected = {1, 3, 6, 9, 11, 13, 16, 18, 21, 22}
+        actual = {level["id"] for level in DATA["levels"] if adventure(level).get("steles")}
+        self.assertEqual(actual, expected)
+        for level in DATA["levels"]:
+            for stele in adventure(level).get("steles") or []:
+                self.assertEqual(stele.get("type"), "notice", level["id"])
+                self.assertTrue(stele.get("text", "").strip(), level["id"])
 
     def test_obstacles_start_at_level_six(self):
         for level in DATA["levels"][:5]:

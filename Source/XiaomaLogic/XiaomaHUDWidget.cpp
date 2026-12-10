@@ -492,14 +492,12 @@ void UXiaomaHUDWidget::BuildGameHUD(UCanvasPanel* Root)
     // 原先恒写 "/5" 会让满血看起来像掉过血。
     StepsLabel = AddText(Panel, FString::Printf(TEXT("生命 %d  ·  步数 %d/%d"),
         Game->GetLives(), Game->GetStepCount(), Game->GetParSteps()), 16, Gold);
-    // 宝箱数写在这里：三星的第三颗星就是「集齐本关宝箱」，目标得让玩家看得见。
-    // 第 1、2 关没有宝箱，写 "0/0" 会让人以为漏了一个，干脆显示成横杠。
+    // 宝箱数写在这里：三星的第三颗星就是「集齐本关宝箱」，有宝箱时显示进度，无宝箱关隐藏宝箱字样让界面更精简。
     const int32 ChestTotal = Game->GetChestCount();
-    const FString ChestText = ChestTotal > 0
-        ? FString::Printf(TEXT("%d/%d"), Game->GetOpenedChestCount(), ChestTotal)
-        : FString(TEXT("—"));
-    AddText(Panel, FString::Printf(TEXT("提示星 %d  ·  宝箱 %s"),
-        Game->GetHintTokens(), *ChestText), 16, Gold);
+    const FString HintAndChestText = ChestTotal > 0
+        ? FString::Printf(TEXT("提示星 %d  ·  宝箱 %d/%d"), Game->GetHintTokens(), Game->GetOpenedChestCount(), ChestTotal)
+        : FString::Printf(TEXT("提示星 %d"), Game->GetHintTokens());
+    AddText(Panel, HintAndChestText, 16, Gold);
     StreakLabel = AddText(Panel, FString::Printf(TEXT("四叶草 %s  ·  好感 %d  ·  连胜 %d"),
         Game->HasClover() ? TEXT("有") : TEXT("无"), Game->GetAffection(), Game->GetWinStreak()), 15, Muted);
     if (LastAnimSteps != Game->GetStepCount() || LastAnimAffection != Game->GetAffection() || LastAnimStreak != Game->GetWinStreak())
@@ -547,7 +545,7 @@ void UXiaomaHUDWidget::BuildGameHUD(UCanvasPanel* Root)
         AddText(Legend, FString::Printf(TEXT("●  %s"), Names[Colour]), 16,
             FMath::Lerp(XiaomaPalette::Regions[Colour], Ink, 0.45f));
     }
-    AddText(Legend, FString::Printf(TEXT("WASD 移动 · %s 召唤/开箱\n%s 标记 · %s 全局视角\n左键轻抚小马"),
+    AddText(Legend, FString::Printf(TEXT("WASD 移动 · %s 召唤/读碑/开箱\n%s 标记 · %s 全局视角\n左键轻抚小马"),
         *KInteract, *KMark, *KOverview), 14, Muted);
 
     UVerticalBox* Status = MakePanel(Root, FVector2D(0.f, -14.f), FVector2D(690.f, 74.f),

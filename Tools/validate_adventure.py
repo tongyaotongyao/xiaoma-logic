@@ -39,7 +39,7 @@ ITEM_SYMBOL = {"hint": "h", "apple": "a", "carrot": "c", "clover": "f"}
 PUZZLE_TYPES = ("rule", "runes", "stele", "push")
 # 组合宝箱（puzzle.then 链）最多 3 段：再多玩家记不住顺序，也说明这一关该拆了
 MAX_PUZZLE_STAGES = 3
-UNIMPLEMENTED_KEYS = ("steles",)
+UNIMPLEMENTED_KEYS = ()
 DIRECTIONS = ((1, 0), (-1, 0), (0, 1), (0, -1))
 INF = float("inf")
 
@@ -552,8 +552,57 @@ def check_adventure(level, errors, warnings):
         warnings.append("用到尚未实现的机关 %s，par 按无障碍最短路径给出，实现后需复核"
                         % "、".join(sorted(used)))
 
+    # 独立教学告示石碑：只能站在普通格上，不与起点/正解格/障碍/宝箱/道具/机关/巡逻路线冲突
+    steles = []
+    seen_steles = set()
+    patrol_cells = {cell for patrol in out["patrols"] for cell in patrol["path"]}
+    for index, stele in enumerate(adv.get("steles") or []):
+        where = "adventure.steles[%d]" % index
+        if not isinstance(stele, dict):
+            errors.append("%s 应为对象" % where)
+            continue
+        stele_type = stele.get("type")
+        if stele_type != "notice":
+            errors.append("%s.type 应为 'notice'，实际为 %r" % (where, stele_type))
+        cell = parse_cell(stele.get("cell"), where + ".cell", errors)
+        text = stele.get("text")
+        if not isinstance(text, str) or not text.strip():
+            errors.append("%s.text 不能为空" % where)
+        if cell is None:
+            continue
+        if cell == out["start"]:
+            errors.append("%s 与起点同格 (%d,%d)" % (where, cell[0], cell[1]))
+        if cell in solution_cells:
+            errors.append("%s 与正解格同格 (%d,%d)" % (where, cell[0], cell[1]))
+        if cell in obstacle_set:
+            errors.append("%s 与障碍同格 (%d,%d)" % (where, cell[0], cell[1]))
+        if cell in out["chests_cells"]:
+            errors.append("%s 与宝箱同格 (%d,%d)" % (where, cell[0], cell[1]))
+        if cell in ice_set:
+            errors.append("%s 在冰面上 (%d,%d)，无法停下阅读" % (where, cell[0], cell[1]))
+        if cell in bridge_set:
+            errors.append("%s 在塌陷木桥上 (%d,%d)，桥塌后无法阅读" % (where, cell[0], cell[1]))
+        if cell in boxes:
+            errors.append("%s 与木箱同格 (%d,%d)" % (where, cell[0], cell[1]))
+        if cell in seen_gate_switches:
+            errors.append("%s 与围栏开关同格 (%d,%d)" % (where, cell[0], cell[1]))
+        if cell in gate_region_cells:
+            errors.append("%s 落在围栏封闭区域内 (%d,%d)" % (where, cell[0], cell[1]))
+        if cell in patrol_cells:
+            errors.append("%s 与巡逻路线冲突 (%d,%d)" % (where, cell[0], cell[1]))
+        for item_kind, item_cell in out["items"]:
+            if cell == item_cell:
+                errors.append("%s 与道具 %s 同格 (%d,%d)" % (where, item_kind, cell[0], cell[1]))
+        if cell in seen_steles:
+            errors.append("%s 与另一块教学石碑同格 (%d,%d)" % (where, cell[0], cell[1]))
+        seen_steles.add(cell)
+        steles.append({"type": "notice", "cell": cell, "text": (text or "").strip()})
+    out["steles"] = steles
+
     # 符文格与石碑格：必须能站上去，且不能和障碍/宝箱/道具/正解格撞在一起
     puzzle_cells = []
+    for index, stele in enumerate(steles):
+        puzzle_cells.append(("教学石碑", stele["cell"], "adventure.steles[%d]" % index))
     for index, chest in enumerate(chests):
         if not isinstance(chest, dict):
             continue
@@ -593,7 +642,7 @@ def check_adventure(level, errors, warnings):
         if cell in seen_puzzle:
             errors.append("%s 与另一处符文/石碑同格 (%d,%d)" % (where, cell[0], cell[1]))
         seen_puzzle.add(cell)
-    if ice_set and puzzle_cells:
+    if ice_set and any(where.startswith("adventure.chests[") for _, _, where in puzzle_cells):
         errors.append("冰面关暂不支持符文/石碑宝箱：滑行会一路滑过符文，踩不准")
     # 塌陷木桥与符文/石碑宝箱可以同关：runes_solvable 已经带上「已塌桥掩码」，
     # 只要存在一条不塌掉必经桥的顺序就算合法；塌错了玩家自己按 Z 撤销。
@@ -969,7 +1018,9 @@ def render_board(level, adv):
     start = as_cell(adv["start"]) if adv else None
 
     rune_cells = set()
-    stele_cells = set()
+    stele_cells = {as_cell(stele.get("cell")) for stele in (adv.get("steles") or [])
+                   if isinstance(stele, dict)} if adv else set()
+    stele_cells.discard(None)
     for chest in (adv["chests"] if adv else []):
         # check_adventure 输出的 chest 里 puzzle 是类型字符串，完整定义在 puzzle_def
         puzzle = chest.get("puzzle_def") or chest.get("puzzle")
@@ -1069,6 +1120,9 @@ def describe(level, adv, minimum, computed_par):
     if adv:
         items = "、".join("%s(%d,%d)" % (kind, cell[0], cell[1]) for kind, cell in adv["items"])
         lines.append("    道具：%s" % (items or "无"))
+        steles = "、".join("(%d,%d)" % tuple(stele["cell"]) for stele in adv.get("steles") or [])
+        if steles:
+            lines.append("    教学石碑：%s" % steles)
         chests = "、".join("%s@(%d,%d)" % ("->".join(str(part) for part in chest.get("chain") or [chest["puzzle"]]),
                                           chest["cell"][0], chest["cell"][1])
                           for chest in adv["chests"])
@@ -1168,8 +1222,10 @@ def validate(data, verbose=True):
                                             "必须先踩后面才该踩的符文才能到达" % (index, ".then" * depth))
 
             # 三星的第三颗星是「集齐本关宝箱」，所以标准路线也必须把宝箱谜题里
-            # 必须踩到的格子算进去，否则「步数达标」和「集齐」两项互相打架，三星永远拿不到。
-            puzzle_targets = list(targets) + chest_route_cells(adv.get("chests_raw"))
+            # 必须踩到的格子算进去；同时把本关教学告示石碑格一并纳入，确保玩家
+            # 读教学石碑、开宝箱并略微绕路时都能合理拿到三星（再乘 1.3 倍宽松系数）。
+            stele_targets = [stele["cell"] for stele in (adv.get("steles") or [])]
+            puzzle_targets = list(targets) + chest_route_cells(adv.get("chests_raw")) + stele_targets
             if not missing:
                 minimum = min_steps(adv["start"], puzzle_targets, walkable, ice, bridges, gates)
                 if minimum is not None:
