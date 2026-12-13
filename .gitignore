@@ -15,5 +15,9 @@ __pycache__/
 *.pyc
 *.log
 Builds/
+/Releases/
+/Archive/
+/.gemini_sync.json
+/.gemini_sync_note.txt
 .agents/
 .codex/

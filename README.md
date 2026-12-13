@@ -1,25 +1,45 @@
 # 小马逻辑
 
-《小马逻辑》是用 UE 5.5.4 重建的 Windows 益智游戏，包含 25 个固定关卡和六色 3D 小马。每行、每列、每个颜色区域各放一匹，任意两匹小马不能在八个相邻方向上接触。
+《小马逻辑》是用 Unreal Engine 5.5.4 开发的 Windows 益智游戏。25 关均使用六色小马。每行、每列、每个色区各放一匹小马，任意两匹小马不能在八个相邻方向上接触。
 
 ## 启动与操作
 
-- 视觉更新版入口为 `Builds/Visual/Windows/XiaomaLogic.exe`。移动游戏时请一起复制整个 `Windows` 目录。基础版仍可从 `Builds/Win64/XiaomaLogic.exe` 启动。
-- 编辑工程时用 UE 5.5.4 打开 `XiaomaLogic.uproject`，主场景为 `/Game/Maps/Main`。
-- 左键放置或移除小马，右键标记或取消标记。也可打开标记模式后用左键标记。
-- Z 撤销，R 重开，H 提示，Enter 提交，Esc 暂停。主菜单可切换音效。
-- 游戏自动保存解锁进度、每关最佳星级、好感度、连胜、生命、音效设置和未完成的棋盘。
+- 双击 [Launch.bat](Launch.bat) 或桌面「小马逻辑」。当前 Windows 包位于 `Releases/Current/Windows/`，交付时复制整个 `Windows` 目录，运行其中的 `XiaomaLogic.exe`。
+- `WASD` 移动，`E` 交互，`Tab` 切换全局俯瞰，`Z` 撤销，`R` 重开，`Esc` 暂停。集齐本关宝箱可获得第 3 颗星。
+- 用 UE 5.5.4 打开 [XiaomaLogic.uproject](XiaomaLogic.uproject) 开发，主地图为 `/Game/Maps/Main`。游戏会自动保存进度，排查构建问题时保留各运行目录中的 `Saved/SaveGames/`。
 
-核心规则见 `GAMEPLAY_RULES.md`，原始资料见 `PROJECT_AUDIT.md` 与 `RESOURCE_INVENTORY.md`。环境和 MCP 见 `ENVIRONMENT_AUDIT.md`、`MCP_SETUP.md`，实测结果见 `TEST_REPORT.md`。
+## 开发、测试与打包
 
-## 2026-11-19 空棋盘版本
+以下命令在项目根目录的 PowerShell 中运行。将引擎路径按本机安装位置调整。
 
-最新版入口：`Builds/EmptyStart/Windows/XiaomaLogic.exe`。全部 25 关零预设、唯一解，重开清空棋盘。旧版进行中棋盘因关卡布局变化不再恢复；保留解锁、成绩和成长数据。旧的 Visual/Win64 构建不包含此修复。
+```powershell
+$env:UE_ROOT = 'D:\Epic Games\UE_5.5'
+git config --local core.quotepath false
+& "$env:UE_ROOT\Engine\Build\BatchFiles\Build.bat" XiaomaLogicEditor Win64 Development "-Project=$PWD\XiaomaLogic.uproject" -WaitMutex -FromMsBuild
+python Tools/validate_adventure.py --quiet
+python -m unittest discover -s Tests -v
+& "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\XiaomaLogic.uproject" '-ExecCmds=Automation RunTests XiaomaLogic.Puzzle.AllLevels;Quit' -unattended -nopause -nosplash -nullrhi -stdout
+```
 
-## 最新均衡关卡版本
+打包到 `Releases/` 下的新目录，便于验证后再发布。
 
-入口：`Builds/Balanced/Windows/XiaomaLogic.exe`。25 关均为空开局、唯一解；每色 3～9 格、连通且排除镜像旋转重复。旧构建仍保留，其关卡数据不再作为当前版本。
+```powershell
+$release = Join-Path $PWD ('Releases\Win64-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+& "$env:UE_ROOT\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun "-project=$PWD\XiaomaLogic.uproject" -noP4 -platform=Win64 -clientconfig=Development -cook -build -stage -pak -archive "-archivedirectory=$release" -utf8output -unattended -nopause
+```
 
-## 前期易上手版（当前入口）
+验证新包后，把旧的 `Releases/Current/` 连同需要保留的存档归入 `Archive/`，再把验收通过的目录命名为 `Current`。当前包的校验清单位于 `Releases/Current/SHA256SUMS.txt`。验收截图用 [Tools/capture_showcase.bat](Tools/capture_showcase.bat) 生成到 `Previews/`。需要同步时单独运行 [sync_to_gemini.bat](sync_to_gemini.bat)。
 
-`Builds/Gentle/Windows/XiaomaLogic.exe`。前十关改为基础排除可解，尤其第一、二关只需一次区域共同排除即可接续唯一候选推理；后十五关保留原布局。全部空开局、唯一解、每色 3～9 格。
+## 目录索引
+
+| 目录 | 用途 |
+| --- | --- |
+| `Source/`、`Content/`、`Config/` | C++、UE 资产和工程配置 |
+| `Tools/`、`Tests/` | 开发及验收脚本、测试、MCP 运行环境 |
+| `ImportSource/`、`downloads/` | 原始模型和第三方素材，`downloads/` 也保留独立的 MCP 仓库 |
+| `Releases/` | 本机交付包。当前包由 2026-12-10 的 `a239bed` 阶段暂存包归档恢复 |
+| `Previews/`、`Archive/` | 本机验收证据、打包日志和有保留价值的历史产物 |
+| `Saved/`、`Binaries/`、`Build/` | UE 本机状态、编辑器及游戏二进制、打包文件顺序配置 |
+| [Docs/](Docs/) | 项目资料、[同学交接](Docs/Team/)和[历史记录](Docs/History/) |
+
+查阅[当前冒险策划](Docs/ADVENTURE_DESIGN.md)、[基础棋盘规则](Docs/GAMEPLAY_RULES.md)、[署名与许可](Docs/CREDITS.md)、[资源清单](Docs/RESOURCE_INVENTORY.md)或 [MCP 配置](Docs/MCP_SETUP.md)。历史构建的原有入口和版次记录见 Git 中的旧版 README。

@@ -1,33 +1,37 @@
 @echo off
-set "EXE=D:\Agent-workspace\xiaoma-logic\Builds\AdventureLatest\Windows\XiaomaLogic\Binaries\Win64\XiaomaLogic.exe"
-set "OUT=D:\Agent-workspace\xiaoma-logic\Previews"
+setlocal
+for %%I in ("%~dp0..") do set "ROOT=%%~fI"
+if not defined UE_ROOT set "UE_ROOT=D:\Epic Games\UE_5.5"
+if not defined XIAOMA_PREVIEW_DIR set "XIAOMA_PREVIEW_DIR=%ROOT%\Previews"
+set "EDITOR=%UE_ROOT%\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+set "OUT=%XIAOMA_PREVIEW_DIR%"
+if not exist "%EDITOR%" (
+    echo UnrealEditor-Cmd.exe not found. Set UE_ROOT to your UE 5.5 installation.
+    exit /b 1
+)
+if not exist "%OUT%\." (
+    mkdir "%OUT%" || exit /b 1
+)
 
-echo [1/8] Capturing Main Menu (Wood Board)...
-"%EXE%" XiaomaLogic -ShotDelay=1.0 -ShotOut="%OUT%\p6_menu.png" -RenderOffScreen -WINDOWED -ResX=1600 -ResY=900
+call :capture p6_menu 1.0 || exit /b 1
+call :capture latest_levels 1.0 "-AutoScreen=LevelSelect" || exit /b 1
+call :capture lvl13_board 1.0 "-AutoLevel=13" || exit /b 1
+call :capture lvl13_overview 1.0 "-AutoLevel=13" -Overview || exit /b 1
+call :capture lvl18_bridge 1.0 "-AutoLevel=18" || exit /b 1
+call :capture lvl21_gate 1.0 "-AutoLevel=21" || exit /b 1
+call :capture p6_settings 1.0 "-AutoScreen=Settings" || exit /b 1
+call :capture p6_won 0.85 "-AutoLevel=13" "-AutoScreen=Won" || exit /b 1
 
-echo [2/8] Capturing Level Select (Wood Board + Stars)...
-"%EXE%" XiaomaLogic -AutoScreen=LevelSelect -ShotDelay=1.0 -ShotOut="%OUT%\latest_levels.png" -RenderOffScreen -WINDOWED -ResX=1600 -ResY=900
+echo Captures saved to "%OUT%".
+if /I not "%~1"=="--nopause" pause
+exit /b 0
 
-echo [3/8] Capturing Level 13 BoardView (Ranger + SkeletonRogue + Apple/Box)...
-"%EXE%" XiaomaLogic -AutoLevel=13 -ShotDelay=1.0 -ShotOut="%OUT%\lvl13_board.png" -RenderOffScreen -WINDOWED -ResX=1600 -ResY=900
-
-echo [4/8] Capturing Level 13 Overview (Tab Global View)...
-"%EXE%" XiaomaLogic -AutoLevel=13 -Overview -ShotDelay=1.0 -ShotOut="%OUT%\lvl13_overview.png" -RenderOffScreen -WINDOWED -ResX=1600 -ResY=900
-
-echo [5/8] Capturing Level 18 Bridge & Ice Mechanics...
-"%EXE%" XiaomaLogic -AutoLevel=18 -ShotDelay=1.0 -ShotOut="%OUT%\lvl18_bridge.png" -RenderOffScreen -WINDOWED -ResX=1600 -ResY=900
-
-echo [6/8] Capturing Level 21 Gate & Fence Mechanics...
-"%EXE%" XiaomaLogic -AutoLevel=21 -ShotDelay=1.0 -ShotOut="%OUT%\lvl21_gate.png" -RenderOffScreen -WINDOWED -ResX=1600 -ResY=900
-
-echo [7/8] Capturing Settings Modal (Audio Sliders + Quality + Controls)...
-"%EXE%" XiaomaLogic -AutoScreen=Settings -ShotDelay=1.0 -ShotOut="%OUT%\p6_settings.png" -RenderOffScreen -WINDOWED -ResX=1600 -ResY=900
-
-echo [8/8] Capturing Won Celebration Overlay (Stars + Confetti + Cheer)...
-"%EXE%" XiaomaLogic -AutoLevel=13 -AutoScreen=Won -ShotDelay=0.85 -ShotOut="%OUT%\p6_won.png" -RenderOffScreen -WINDOWED -ResX=1600 -ResY=900
-
-echo [Sync] Syncing status and screenshots to Gemini Drive...
-call "%~dp0..\sync_to_gemini.bat" --quiet
-
-echo Done!
-if /I "%~1" NEQ "--nopause" pause
+:capture
+echo Capturing %~1...
+"%EDITOR%" "%ROOT%\XiaomaLogic.uproject" -game -UserDir="%ROOT%\Saved\Showcase" -ShotOut="%OUT%\%~1.png" -ShotDelay=%~2 -RenderOffScreen -WINDOWED -ResX=1600 -ResY=900 -unattended -nopause -nosplash %~3 %~4
+if errorlevel 1 exit /b 1
+if not exist "%OUT%\%~1.png" (
+    echo Capture missing: "%OUT%\%~1.png"
+    exit /b 1
+)
+exit /b 0

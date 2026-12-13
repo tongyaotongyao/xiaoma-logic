@@ -21,4 +21,4 @@
 
 再次构建发现引擎仍缺少 `CoreNetTypes.generated.h` 和 `UnrealEditor-Core.lib`。通过 Epic Games Launcher 完成 UE 5.5.4 安装验证后，项目编辑器目标和 Win64 游戏目标均已构建成功。
 
-UE 5.5.4 建议使用 MSVC 14.38，本机 14.51 有提示但已通过项目编译。MCP 的 Python 方案使用项目虚拟环境和现有 Python 3.12.11。配置及实测详见 `MCP_SETUP.md` 和 `TEST_REPORT.md`。
+UE 5.5.4 建议使用 MSVC 14.38，本机 14.51 有提示但已通过项目编译。MCP 的 Python 方案使用项目虚拟环境和现有 Python 3.12.11。配置及实测详见 `../MCP_SETUP.md` 和 `TEST_REPORT.md`。

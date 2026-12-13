@@ -137,11 +137,11 @@ def summarize_visual_overhaul_plan(project_root: Path) -> str:
     """读取并摘要 visual_overhaul_plan.md（若存在）。"""
     candidates = [
         project_root / "visual_overhaul_plan.md",
-        project_root / "Docs_LYS" / "visual_overhaul_plan.md",
+        project_root / "Docs" / "Team" / "visual_overhaul_plan.md",
     ]
     plan_path = next((p for p in candidates if p.is_file()), None)
     if plan_path is None:
-        return "（当前工程根目录及 Docs_LYS/ 下未发现 visual_overhaul_plan.md，跳过计划摘要。）"
+        return "（当前工程根目录及 Docs/Team/ 下未发现 visual_overhaul_plan.md，跳过计划摘要。）"
 
     try:
         text = plan_path.read_text(encoding="utf-8", errors="replace")
