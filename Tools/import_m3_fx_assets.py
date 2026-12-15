@@ -48,6 +48,7 @@ def create_gradient_master(mat_name: str, default_inner, default_edge, emissive_
     factory = unreal.MaterialFactoryNew()
     mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(mat_name, pkg, unreal.Material, factory)
     mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
 
     mel = unreal.MaterialEditingLibrary
     uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -640, 120)

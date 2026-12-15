@@ -18,7 +18,8 @@ class XIAOMALOGIC_API AXiaomaBoardActor : public AActor
 public:
     AXiaomaBoardActor();
     void BuildBoard(const FXiaomaLevel& Level);
-    void RefreshBoard(const FXiaomaLevel& Level, const TArray<uint8>& Cells);
+    void RefreshBoard(const FXiaomaLevel& Level, const TArray<uint8>& Cells, bool bAnimate = false,
+        int32 AnimatedCell = INDEX_NONE);
     int32 FindCell(const UPrimitiveComponent* Component) const;
 
     /** 根据点击组件查找是哪一匹小马（0~5），未命中返回 INDEX_NONE */
@@ -45,6 +46,53 @@ public:
 
 private:
     FVector GetStandbyLocation(int32 ColourIndex) const;
+    void SetPonyAppearance(UStaticMeshComponent* Pony, int32 Colour);
+    void SetPonyExpression(UStaticMeshComponent* Pony, int32 Expression, FRotator HeadRotation);
+    void PosePonyHop(UStaticMeshComponent* Pony, const FVector& Rest, float Phase, float Height, const FRotator& RestRotation);
+    void UpdatePonyFlight(int32 Colour, float DeltaSeconds);
+
+    struct FPonyAppearance
+    {
+        UStaticMesh* Body = nullptr;
+        UStaticMesh* Head = nullptr;
+    };
+
+    struct FPonyFace
+    {
+        UStaticMeshComponent* Head = nullptr;
+        UStaticMeshComponent* Expression = nullptr;
+    };
+
+    struct FPonyFlight
+    {
+        int32 TargetCell = INDEX_NONE;
+        float Elapsed = -1.f;
+        float CloudRemaining = 0.f;
+        FVector CloudReleaseScale = FVector::OneVector;
+        bool bStandbyVisible = true;
+        bool bSkipBoarding = false;
+        FVector Start = FVector::ZeroVector;
+        FVector End = FVector::ZeroVector;
+        FVector BoardingDirection = FVector::ZeroVector;
+        float DockDistance = 0.f;
+        float BoardingElapsed = 0.f;
+        FVector RideStart = FVector::ZeroVector;
+        float RideStartHeight = 0.f;
+        FRotator RideCloudRotation = FRotator::ZeroRotator;
+        FRotator RidePonyRotation = FRotator::ZeroRotator;
+        FRotator RideHeadRotation = FRotator::ZeroRotator;
+        float StartYaw = 0.f;
+        float StartScale = 1.f;
+    };
+
+    TArray<FPonyAppearance> PonyAppearances;
+    TMap<UStaticMeshComponent*, FPonyFace> PonyFaces;
+    UPROPERTY()
+    TArray<TObjectPtr<UStaticMesh>> ExpressionMeshes;
+    UPROPERTY()
+    TArray<TObjectPtr<USceneComponent>> Clouds;
+    TArray<FPonyFlight> PonyFlights;
+    TArray<float> LandingTime;
 
     UPROPERTY()
     TObjectPtr<USceneComponent> SceneRoot;
@@ -79,11 +127,6 @@ private:
     TArray<FLinearColor> TileColours;
     TArray<int32> RegionAtCell;
 
-    /** 小马从待命区飞入/飞回动画状态 */
-    TArray<float> StandbyTravelTime;
-    TArray<FVector> StandbyStartPos;
-    TArray<FVector> StandbyEndPos;
-    TArray<bool> StandbyTargetVisible;
     TArray<float> StandbyRejectTime;
     TArray<float> StandbyHopTime;
     TArray<float> TileBaseZ;
@@ -96,5 +139,4 @@ private:
     FLinearColor FlashColour;
     bool bIntroPlaying = false;
     float IntroElapsed = 0.f;
-    TArray<FVector> StandbyRestPos;
 };

@@ -29,6 +29,8 @@ public:
     void TeleportToCell(FIntPoint Cell);
     void SetMovementEnabled(bool bEnabled);
     void PlayInteractAnim();
+    void PlaySummonAnim();
+    static constexpr float SummonWindupSeconds = 0.34f;
     void PlayHitAnim();
     void PlayCelebrateAnim();
     void ClearCelebrateAnim();
@@ -83,13 +85,14 @@ private:
         Run,
         Slide,
         Interact,
+        Summon,
         Hit,
         Celebrate
     };
 
     void BuildVisuals();
     void UpdateCurrentCell();
-    void UpdateAnimationState(bool bMoved);
+    void UpdateAnimationState(float GroundSpeed);
 
     static FVector CellToWorld(FIntPoint Cell);
     static FIntPoint WorldToRawCell(const FVector& Location);
@@ -125,6 +128,12 @@ private:
     TObjectPtr<UAnimSequence> InteractAnim;
 
     UPROPERTY()
+    TObjectPtr<UAnimSequence> SummonAnim;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> Wand;
+
+    UPROPERTY()
     TObjectPtr<UAnimSequence> HitAnim;
 
     UPROPERTY()
@@ -135,11 +144,12 @@ private:
     FIntPoint PreviousCell = FIntPoint(5, 0);
     FVector2D PendingInput = FVector2D::ZeroVector;
     bool bMovementEnabled = true;
-    float BaseMoveSpeed = 340.f;
+    float BaseMoveSpeed = 230.f;
     float BoostRemaining = 0.f;
-    float WalkCycle = 0.f;
     float DustAccum = 0.f;
     float InteractAnimRemaining = 0.f;
+    float SummonAnimRemaining = 0.f;
+    float SummonWindupRemaining = 0.f;
     float HitAnimRemaining = 0.f;
     bool bCelebrating = false;
     EHerdsmanAnimState AnimState = EHerdsmanAnimState::None;

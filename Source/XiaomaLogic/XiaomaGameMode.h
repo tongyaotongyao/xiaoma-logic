@@ -163,7 +163,7 @@ public:
 
 private:
     void SetScreen(EXiaomaScreen NewScreen);
-    void RefreshBoardAndUI();
+    void RefreshBoardAndUI(bool bAnimatePonies = true, int32 AnimatedCell = INDEX_NONE);
     void SaveProgress();
     /** 把当前进行中的对局状态写进 Progress（只在 Playing 且关卡有效时生效） */
     void CaptureActiveRound();

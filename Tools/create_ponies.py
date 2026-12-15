@@ -1,14 +1,18 @@
 """使用 Blender 4.0 生成高平滑度、细分曲面、精致双色配色的六色风格化 Q 版小马 GLB 模型。"""
 
-import math
+import sys
 from pathlib import Path
 
 import bpy
+from mathutils import Matrix, Vector
 
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "Content" / "ImportSource" / "Ponies"
 OUTPUT.mkdir(parents=True, exist_ok=True)
+
+# Grounded Blender metres. Blender -Y maps to +Y in the UE glTF import.
+HEAD_PIVOT = Vector((0.0, -0.46, 1.10))
 
 # 精致双色方案：柔和马卡龙浅色马身 + 鲜明对应主色鬃毛/尾巴/马鞍丝带，
 # 兼顾童话质感与高空俯视下的六色高辨识度。
@@ -100,7 +104,7 @@ def rounded_limb(name, location, r_bot, r_top, depth, mat, rot=(0, 0, 0), vertic
     return finalize_part(obj, mat, subsurf)
 
 
-def build(name, scheme):
+def build(name, scheme, split=False):
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
     for m in list(bpy.data.meshes):
@@ -182,24 +186,40 @@ def build(name, scheme):
     for idx, (loc, scl, rot) in enumerate(tail_clusters):
         parts.append(sphere(f"Tail_{idx}", loc, scl, mane, rot=rot))
 
+    if split:
+        export_split(name, parts, dark)
+        return
+
+    piece = join_parts(parts)
+    piece.name = f"SM_Pony_{name}"
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+
+    # 精确贴地 Z=0
+    min_z = minimum_z([piece])
+    for v in piece.data.vertices:
+        v.co.z -= min_z
+    export_mesh(piece, f"Pony_{name}")
+
+
+def join_parts(parts):
     bpy.ops.object.select_all(action="DESELECT")
     for obj in parts:
         obj.select_set(True)
     bpy.context.view_layer.objects.active = parts[0]
     bpy.ops.object.convert(target="MESH")
     bpy.ops.object.join()
-    piece = bpy.context.object
-    piece.name = f"SM_Pony_{name}"
-    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    return bpy.context.object
 
-    # 精确贴地 Z=0
-    min_z = min((piece.matrix_world @ v.co).z for v in piece.data.vertices)
-    for v in piece.data.vertices:
-        v.co.z -= min_z
+
+def minimum_z(parts):
+    bpy.context.view_layer.update()
+    return min((obj.matrix_world @ v.co).z for obj in parts for v in obj.data.vertices)
+
+
+def export_mesh(piece, name):
     piece.data.update()
     bpy.ops.object.shade_smooth()
-
-    target = OUTPUT / f"Pony_{name}.glb"
+    target = OUTPUT / f"{name}.glb"
     bpy.ops.export_scene.gltf(
         filepath=str(target),
         export_format="GLB",
@@ -207,10 +227,84 @@ def build(name, scheme):
         export_apply=True,
         export_normals=True,
     )
-    print(f"[M2-PONY] {name}: verts={len(piece.data.vertices)}, polys={len(piece.data.polygons)} -> {target.name}")
+    print(f"[M2-PONY] {name}: verts={len(piece.data.vertices)}, polys={len(piece.data.polygons)}")
+
+
+def export_part(parts, name, origin):
+    piece = join_parts(parts)
+    piece.name = name
+    piece.data.transform(Matrix.Translation(-origin) @ piece.matrix_world)
+    piece.matrix_world = Matrix.Identity(4)
+    export_mesh(piece, name)
+
+
+def expression_line(name, points, radius, mat):
+    curve = bpy.data.curves.new(name, "CURVE")
+    curve.dimensions = "3D"
+    curve.bevel_depth = radius
+    curve.bevel_resolution = 3
+    curve.use_fill_caps = True
+    spline = curve.splines.new("BEZIER")
+    spline.bezier_points.add(len(points) - 1)
+    for point, coords in zip(spline.bezier_points, points):
+        point.co = coords
+        point.handle_left_type = "AUTO"
+        point.handle_right_type = "AUTO"
+    obj = bpy.data.objects.new(name, curve)
+    bpy.context.collection.objects.link(obj)
+    curve.materials.append(mat)
+    return obj
+
+
+def expression_parts(dark, cloud):
+    parts = []
+    eye_depths = (-0.825, -0.795, -0.757, -0.704) if cloud else (-0.825, -0.791, -0.749, -0.695)
+    height = 1.225 if cloud else 1.255
+    for side in (-1, 1):
+        parts.append(expression_line("ClosedEye", [
+            (side * 0.170, eye_depths[0], height - 0.024),
+            (side * 0.215, eye_depths[1], height + 0.009),
+            (side * 0.260, eye_depths[2], height + 0.016),
+            (side * 0.302, eye_depths[3], height + 0.003),
+        ], 0.014, dark))
+    width = 0.115 if cloud else 0.150
+    corner_depth, side_depth, center_depth = (-0.995, -1.003, -1.005) if cloud else (-0.978, -1.000, -0.998)
+    parts.append(expression_line("Smile", [
+        (-width, corner_depth, 1.047),
+        (-width * 0.5, side_depth, 1.014),
+        (0.0, center_depth, 1.004 if cloud else 0.990),
+        (width * 0.5, side_depth, 1.014),
+        (width, corner_depth, 1.047),
+    ], 0.010 if cloud else 0.012, dark))
+    return parts
+
+
+def export_split(name, parts, dark):
+    ground = Vector((0.0, 0.0, minimum_z(parts)))
+    head_origin = ground + HEAD_PIVOT
+    body, head, neutral = [], [], []
+    for part in parts:
+        role = part.name.split(".")[0]
+        if role in {"EyeWhite", "Pupil", "Sparkle"}:
+            neutral.append(part)
+        elif role in {"Head", "Muzzle", "Blush", "EarOuter", "EarInner"} or (
+            role.startswith("Mane_") and role != "Mane_5"
+        ):
+            head.append(part)
+        else:
+            body.append(part)
+
+    # All colours have the same eyes and head proportions.
+    if name == next(iter(PALETTE)):
+        export_part(neutral, "Pony_Face_Neutral", head_origin)
+        export_part(expression_parts(dark, cloud=True), "Pony_Face_Cloud", head_origin)
+        export_part(expression_parts(dark, cloud=False), "Pony_Face_Happy", head_origin)
+    export_part(head, f"Pony_{name}_Head", head_origin)
+    export_part(body, f"Pony_{name}_Body", ground)
 
 
 if __name__ == "__main__":
+    split = "--split" in sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else False
     for name, scheme in PALETTE.items():
-        build(name, scheme)
-    print("[M2-PONY] All 6 high-smooth stylized ponies exported.")
+        build(name, scheme, split=split)
+    print("[M2-PONY] Split ponies exported." if split else "[M2-PONY] Original ponies exported.")

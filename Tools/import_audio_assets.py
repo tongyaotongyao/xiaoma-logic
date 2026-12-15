@@ -70,6 +70,8 @@ def main():
         else:
             sw.set_editor_property("sound_class_object", sc_sfx)
             sw.set_editor_property("looping", False)
+        if name.startswith(("BGM_", "AMB_")):
+            sw.set_editor_property("virtualization_mode", unreal.VirtualizationMode.PLAY_WHEN_SILENT)
         EAL.save_loaded_asset(sw)
         unreal.log(f"Verified SoundWave {name}: dur={dur:.2f}s")
 

@@ -28,9 +28,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "AudioDevice.h"
 #include "Sound/SoundBase.h"
-#include "Sound/SoundClass.h"
-#include "Sound/SoundMix.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "TimerManager.h"
@@ -45,6 +44,8 @@ const FVector OverviewCamPos(280.f, -1350.f, 1780.f);
 const FVector OverviewCamFocus(280.f, 640.f, 110.f);
 /** 走格子触发的存盘最小间隔：玩家连续跑动时最多每两秒写一次盘 */
 constexpr double RoundSaveIntervalSeconds = 2.0;
+constexpr float MusicGain = 0.52f;
+constexpr float AmbientGain = 0.09f;
 
 /** 注入《史莱姆牧场》风格的明亮午后后处理与柔光远景雾 */
 APostProcessVolume* ApplyStylizedAtmosphere(UWorld* World)
@@ -169,8 +170,8 @@ void AXiaomaGameMode::BeginPlay()
     {
         Controller->SetViewTarget(BoardCamera);
     }
-    StartBackgroundAudio();
     ApplyAudioVolumes();
+    StartBackgroundAudio();
     int32 DesiredQuality = Progress ? static_cast<int32>(Progress->QualityPreset) : 2;
     int32 CmdQuality = -1;
     if (FParse::Value(FCommandLine::Get(), TEXT("Quality="), CmdQuality) && CmdQuality >= 0 && CmdQuality <= 2)
@@ -480,14 +481,14 @@ void AXiaomaGameMode::StartBackgroundAudio()
     {
         if (USoundBase* Bgm = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/BGM_Pastoral.BGM_Pastoral")))
         {
-            BgmAudioComp = UGameplayStatics::SpawnSound2D(this, Bgm, 0.75f, 1.0f, 0.0f, nullptr, false, false);
+            BgmAudioComp = UGameplayStatics::SpawnSound2D(this, Bgm, MusicGain * GetMusicVolume(), 1.0f, 0.0f, nullptr, false, false);
         }
     }
     if (!AmbientAudioComp)
     {
         if (USoundBase* Amb = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/AMB_MeadowBreeze.AMB_MeadowBreeze")))
         {
-            AmbientAudioComp = UGameplayStatics::SpawnSound2D(this, Amb, 0.60f, 1.0f, 0.0f, nullptr, false, false);
+            AmbientAudioComp = UGameplayStatics::SpawnSound2D(this, Amb, AmbientGain * GetAmbientVolume(), 1.0f, 0.0f, nullptr, false, false);
         }
     }
 }
@@ -499,34 +500,18 @@ void AXiaomaGameMode::ApplyAudioVolumes()
     {
         return;
     }
-    USoundMix* Mix = LoadObject<USoundMix>(nullptr, TEXT("/Game/Audio/SM_Main.SM_Main"));
-    if (!Mix)
+    if (FAudioDeviceHandle AudioDevice = World->GetAudioDevice())
     {
-        return;
+        AudioDevice->SetTransientPrimaryVolume(IsSoundEnabled() ? GetMasterVolume() : 0.0f);
     }
-    const bool bEnabled = IsSoundEnabled();
-    const float Master = bEnabled ? GetMasterVolume() : 0.0f;
-    const float Music = GetMusicVolume();
-    const float Sfx = GetSfxVolume();
-    const float Amb = GetAmbientVolume();
-
-    if (USoundClass* SCMaster = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_Master.SC_Master")))
+    if (BgmAudioComp)
     {
-        UGameplayStatics::SetSoundMixClassOverride(this, Mix, SCMaster, Master, 1.0f, 0.05f, true);
+        BgmAudioComp->SetVolumeMultiplier(MusicGain * GetMusicVolume());
     }
-    if (USoundClass* SCMusic = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_Music.SC_Music")))
+    if (AmbientAudioComp)
     {
-        UGameplayStatics::SetSoundMixClassOverride(this, Mix, SCMusic, Music, 1.0f, 0.05f, true);
+        AmbientAudioComp->SetVolumeMultiplier(AmbientGain * GetAmbientVolume());
     }
-    if (USoundClass* SCSfx = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_SFX.SC_SFX")))
-    {
-        UGameplayStatics::SetSoundMixClassOverride(this, Mix, SCSfx, Sfx, 1.0f, 0.05f, true);
-    }
-    if (USoundClass* SCAmb = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_Ambient.SC_Ambient")))
-    {
-        UGameplayStatics::SetSoundMixClassOverride(this, Mix, SCAmb, Amb, 1.0f, 0.05f, true);
-    }
-    UGameplayStatics::PushSoundMixModifier(this, Mix);
 }
 
 void AXiaomaGameMode::PlaySFX(const TCHAR* AssetName, bool bRandomPitch)
@@ -543,7 +528,7 @@ void AXiaomaGameMode::PlaySFX(const TCHAR* AssetName, bool bRandomPitch)
     if (USoundBase* Sfx = LoadObject<USoundBase>(nullptr, *Path))
     {
         const float Pitch = bRandomPitch ? FMath::FRandRange(0.92f, 1.08f) : 1.0f;
-        UGameplayStatics::PlaySound2D(this, Sfx, 1.0f, Pitch);
+        UGameplayStatics::PlaySound2D(this, Sfx, GetSfxVolume(), Pitch);
     }
 }
 
@@ -1301,7 +1286,7 @@ void AXiaomaGameMode::StartLevel(int32 LevelNumber)
         *KeyE, InteractHint, *KeyF, *KeyTab);
     BoardInputReadyAt = FPlatformTime::Seconds() + 0.25;
     SetScreen(EXiaomaScreen::Playing);
-    RefreshBoardAndUI();
+    RefreshBoardAndUI(false);
     FString ShotOutArg;
     const bool bHasShotOut = FParse::Value(FCommandLine::Get(), TEXT("ShotOut="), ShotOutArg) && !ShotOutArg.IsEmpty();
     const bool bSkipIntro = IsRunningCommandlet() || GIsAutomationTesting
@@ -1730,11 +1715,11 @@ void AXiaomaGameMode::OnWheelSelectColour(int32 ColourIndex)
 
     PushUndoSnapshot();
     Cells[Idx] = 2;
-    if (Herdsman) Herdsman->PlayInteractAnim();
+    Herdsman->PlaySummonAnim();
     PlayFeedback(TEXT("Place"));
     StatusMessage = TEXT("已召唤小马入驻当前格");
     NotifyMechanismsBoardChanged();
-    RefreshBoardAndUI();
+    RefreshBoardAndUI(true, Idx);
     SaveProgress();
 }
 
@@ -1750,10 +1735,11 @@ void AXiaomaGameMode::OnWheelRecall()
     {
         PushUndoSnapshot();
         Cells[Idx] = 0;
+        Herdsman->PlaySummonAnim();
         PlaySFX(TEXT("SFX_UIClick"), true);
         StatusMessage = TEXT("已请回小马到待命区");
         NotifyMechanismsBoardChanged();
-        RefreshBoardAndUI();
+        RefreshBoardAndUI(true, Idx);
         SaveProgress();
     }
 }
@@ -2170,7 +2156,7 @@ void AXiaomaGameMode::Undo()
     // 木箱可能被撤回到压力板之外，压力板视觉要跟着回去
     RefreshPushPlates(false);
     StatusMessage = TEXT("已撤销上一步");
-    RefreshBoardAndUI();
+    RefreshBoardAndUI(false);
     SaveProgress();
 }
 
@@ -2201,7 +2187,7 @@ void AXiaomaGameMode::UseHint()
         PlayFeedback(TEXT("Place"));
         StatusMessage = FString::Printf(TEXT("消耗 1 颗提示星：第 %d 行，第 %d 列"), Cell.X + 1, Cell.Y + 1);
         NotifyMechanismsBoardChanged();
-        RefreshBoardAndUI();
+        RefreshBoardAndUI(true, Cell.X * FXiaomaPuzzle::Size + Cell.Y);
         SaveProgress();
     }
 }
@@ -2309,7 +2295,7 @@ void AXiaomaGameMode::RestartLevel()
     StatusMessage = TEXT("已重开当前关卡");
     BoardInputReadyAt = FPlatformTime::Seconds() + 0.25;
     SetScreen(EXiaomaScreen::Playing);
-    RefreshBoardAndUI();
+    RefreshBoardAndUI(false);
     SaveProgress();
 }
 
@@ -2325,11 +2311,11 @@ void AXiaomaGameMode::NextLevel()
     }
 }
 
-void AXiaomaGameMode::RefreshBoardAndUI()
+void AXiaomaGameMode::RefreshBoardAndUI(bool bAnimatePonies, int32 AnimatedCell)
 {
     if (Board && GetCurrentLevel())
     {
-        Board->RefreshBoard(*GetCurrentLevel(), Cells);
+        Board->RefreshBoard(*GetCurrentLevel(), Cells, bAnimatePonies, AnimatedCell);
     }
     if (GameWidget)
     {

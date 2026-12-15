@@ -20,6 +20,10 @@ constexpr float BoardMaxXY = 5.f * HerdsmanCellStep + 36.f;
 constexpr float HerdsmanPlaneZ = 52.f;
 /** 冰上滑行比走路快一点，读起来才像"打滑"，又不至于看不清自己停在哪 */
 constexpr float IceSpeedScale = 1.2f;
+constexpr float SummonPlayRate = 1.5f;
+// Ground speed of the planted foot in the KayKit clips at the in-game mesh scale.
+constexpr float WalkClipSpeed = 54.f;
+constexpr float RunClipSpeed = 110.f;
 
 /**
  * 世界轴输入 → 格子增量。
@@ -91,7 +95,7 @@ void AXiaomaHerdsman::BuildVisuals()
         };
         FVector FootLoc = FVector::ZeroVector;
         FVector ToesLoc = FVector::ZeroVector;
-        if (GetCompLoc(TEXT("foot.l"), FootLoc) && GetCompLoc(TEXT("toes.l"), ToesLoc))
+        if (GetCompLoc(TEXT("foot_l"), FootLoc) && GetCompLoc(TEXT("toes_l"), ToesLoc))
         {
             FVector Dir = ToesLoc - FootLoc;
             Dir.Z = 0.f;
@@ -113,6 +117,7 @@ void AXiaomaHerdsman::BuildVisuals()
         RunAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Running_A.Running_A"));
         SlideAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Jump_Idle.Jump_Idle"));
         InteractAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Interact.Interact"));
+        SummonAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Spellcast_Summon.Spellcast_Summon"));
         HitAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Hit_A.Hit_A"));
         CelebrateAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Cheer.Cheer"));
 
@@ -148,7 +153,33 @@ void AXiaomaHerdsman::BuildVisuals()
             AddHatPart(TEXT("HatTop"), Cone, FVector(0.f, 0.f, 67.f), FVector(0.60f, 0.60f, 0.42f), FColor(208, 156, 78));
         }
 
-        UpdateAnimationState(false);
+        if (Cylinder && Cone && BaseMat && HerdsmanMesh->DoesSocketExist(TEXT("handslot_r")))
+        {
+            Wand = CreateDefaultSubobject<USceneComponent>(TEXT("Wand"));
+            Wand->SetupAttachment(HerdsmanMesh, TEXT("handslot_r"));
+            Wand->SetVisibility(false);
+            auto AddWandPart = [this, BaseMat](const TCHAR* Name, UStaticMesh* Shape, const FVector& Offset,
+                const FVector& Scale, const FRotator& Rotation, const FColor Colour)
+            {
+                UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+                Part->SetupAttachment(Wand);
+                Part->SetStaticMesh(Shape);
+                Part->SetRelativeTransform(FTransform(Rotation, Offset, Scale));
+                Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Part->SetVisibility(false);
+                UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(BaseMat, this);
+                Material->SetVectorParameterValue(TEXT("Color"), FLinearColor(Colour));
+                Part->SetMaterial(0, Material);
+            };
+            AddWandPart(TEXT("WandHandle"), Cylinder, FVector(0.f, 0.f, 22.f),
+                FVector(0.062f, 0.062f, 0.65f), FRotator::ZeroRotator, FColor(128, 75, 52));
+            AddWandPart(TEXT("WandGemTop"), Cone, FVector(0.f, 0.f, 59.f),
+                FVector(0.16f, 0.16f, 0.14f), FRotator::ZeroRotator, FColor(255, 210, 102));
+            AddWandPart(TEXT("WandGemBottom"), Cone, FVector(0.f, 0.f, 50.f),
+                FVector(0.16f, 0.16f, 0.10f), FRotator(180.f, 0.f, 0.f), FColor(255, 179, 80));
+        }
+
+        UpdateAnimationState(0.f);
         return;
     }
 
@@ -225,11 +256,30 @@ void AXiaomaHerdsman::TeleportToCell(FIntPoint Cell)
     // 死亡重生、撤销、读档都是直接把主角搬回格心，别把上一段的滑行状态带过来
     bSliding = false;
     SlideDir = FVector2D::ZeroVector;
+    SummonAnimRemaining = 0.f;
+    SummonWindupRemaining = 0.f;
 }
 
 void AXiaomaHerdsman::PlayInteractAnim()
 {
     InteractAnimRemaining = 0.55f;
+}
+
+void AXiaomaHerdsman::PlaySummonAnim()
+{
+    if (!SummonAnim)
+    {
+        PlayInteractAnim();
+        return;
+    }
+    InteractAnimRemaining = 0.f;
+    SummonAnimRemaining = SummonAnim->GetPlayLength() / SummonPlayRate;
+    SummonWindupRemaining = FMath::Min(SummonAnimRemaining, SummonWindupSeconds);
+    if (AnimState == EHerdsmanAnimState::Summon)
+    {
+        AnimState = EHerdsmanAnimState::None;
+    }
+    UpdateAnimationState(0.f);
 }
 
 void AXiaomaHerdsman::PlayHitAnim()
@@ -243,19 +293,21 @@ void AXiaomaHerdsman::PlayCelebrateAnim()
 {
     bCelebrating = true;
     AnimState = EHerdsmanAnimState::None;
-    UpdateAnimationState(false);
+    UpdateAnimationState(0.f);
 }
 
 void AXiaomaHerdsman::ClearCelebrateAnim()
 {
     bCelebrating = false;
     InteractAnimRemaining = 0.f;
+    SummonAnimRemaining = 0.f;
+    SummonWindupRemaining = 0.f;
     HitAnimRemaining = 0.f;
     AnimState = EHerdsmanAnimState::None;
-    UpdateAnimationState(false);
+    UpdateAnimationState(0.f);
 }
 
-void AXiaomaHerdsman::UpdateAnimationState(bool bMoved)
+void AXiaomaHerdsman::UpdateAnimationState(float GroundSpeed)
 {
     if (!HerdsmanMesh || !HerdsmanMesh->GetSkeletalMeshAsset())
     {
@@ -270,6 +322,10 @@ void AXiaomaHerdsman::UpdateAnimationState(bool bMoved)
     {
         Desired = EHerdsmanAnimState::Hit;
     }
+    else if (SummonAnimRemaining > 0.f && SummonAnim && GroundSpeed < 1.f && !bSliding)
+    {
+        Desired = EHerdsmanAnimState::Summon;
+    }
     else if (InteractAnimRemaining > 0.f && InteractAnim)
     {
         Desired = EHerdsmanAnimState::Interact;
@@ -278,14 +334,25 @@ void AXiaomaHerdsman::UpdateAnimationState(bool bMoved)
     {
         Desired = EHerdsmanAnimState::Slide;
     }
-    else if (bMoved)
+    else if (GroundSpeed >= 1.f)
     {
-        Desired = (BoostRemaining > 0.f && RunAnim) ? EHerdsmanAnimState::Run : EHerdsmanAnimState::Walk;
+        Desired = (GroundSpeed >= 88.f && RunAnim) ? EHerdsmanAnimState::Run : EHerdsmanAnimState::Walk;
     }
 
+    const bool bLocomotion = Desired == EHerdsmanAnimState::Walk || Desired == EHerdsmanAnimState::Run;
+    const float ReferenceSpeed = Desired == EHerdsmanAnimState::Run ? RunClipSpeed : WalkClipSpeed;
+    const float GaitRate = FMath::Clamp(GroundSpeed / ReferenceSpeed, 0.1f, 2.5f);
     if (Desired == AnimState)
     {
+        if (bLocomotion)
+        {
+            HerdsmanMesh->SetPlayRate(GaitRate);
+        }
         return;
+    }
+    if (Wand)
+    {
+        Wand->SetVisibility(Desired == EHerdsmanAnimState::Summon, true);
     }
     AnimState = Desired;
     switch (Desired)
@@ -302,19 +369,23 @@ void AXiaomaHerdsman::UpdateAnimationState(bool bMoved)
         HerdsmanMesh->PlayAnimation(InteractAnim, false);
         HerdsmanMesh->SetPlayRate(1.6f);
         break;
+    case EHerdsmanAnimState::Summon:
+        HerdsmanMesh->PlayAnimation(SummonAnim, false);
+        HerdsmanMesh->SetPlayRate(SummonPlayRate);
+        break;
     case EHerdsmanAnimState::Slide:
         HerdsmanMesh->PlayAnimation(SlideAnim, true);
         HerdsmanMesh->SetPlayRate(1.0f);
         break;
     case EHerdsmanAnimState::Run:
         HerdsmanMesh->PlayAnimation(RunAnim, true);
-        HerdsmanMesh->SetPlayRate(1.25f);
+        HerdsmanMesh->SetPlayRate(GaitRate);
         break;
     case EHerdsmanAnimState::Walk:
         if (WalkAnim)
         {
             HerdsmanMesh->PlayAnimation(WalkAnim, true);
-            HerdsmanMesh->SetPlayRate(1.15f);
+            HerdsmanMesh->SetPlayRate(GaitRate);
         }
         break;
     default:
@@ -430,6 +501,8 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
 
+    SummonAnimRemaining = FMath::Max(0.f, SummonAnimRemaining - DeltaSeconds);
+    SummonWindupRemaining = FMath::Max(0.f, SummonWindupRemaining - DeltaSeconds);
     if (BoostRemaining > 0.f)
     {
         BoostRemaining = FMath::Max(0.f, BoostRemaining - DeltaSeconds);
@@ -445,7 +518,7 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
 
     const float Speed = BaseMoveSpeed * (bSliding ? IceSpeedScale : 1.f)
         * (BoostRemaining > 0.f ? 1.5f : 1.f);
-    FVector2D Dir = bMovementEnabled ? PendingInput : FVector2D::ZeroVector;
+    FVector2D Dir = bMovementEnabled && SummonWindupRemaining <= 0.f ? PendingInput : FVector2D::ZeroVector;
     if (Dir.SizeSquared() > 1.f)
     {
         Dir.Normalize();
@@ -456,7 +529,7 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
         Dir = SlideDir;
     }
 
-    bool bMoved = false;
+    float GroundSpeed = 0.f;
     if (!Dir.IsNearlyZero())
     {
         const FVector Loc = GetActorLocation();
@@ -483,9 +556,11 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
             Next.Y = FMath::Clamp(TryY.Y, BoardMinXY, BoardMaxXY);
         }
 
-        bMoved = !Next.Equals(Loc, 0.01f);
+        const bool bMoved = !Next.Equals(Loc, 0.01f);
         if (bMoved)
         {
+            GroundSpeed = FVector::Dist2D(Next, Loc) / FMath::Max(DeltaSeconds, UE_SMALL_NUMBER);
+            SummonAnimRemaining = 0.f;
             Next.Z = HerdsmanPlaneZ;
             SetActorLocation(Next);
         }
@@ -495,13 +570,13 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
             EndSlide();
         }
 
-        const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
+        const FVector Displacement = bMoved ? Next - Loc : FVector(Dir.X, Dir.Y, 0.f);
+        const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(Displacement.Y, Displacement.X));
         const FRotator NewRot = FMath::RInterpTo(GetActorRotation(), FRotator(0.f, TargetYaw, 0.f), DeltaSeconds, 14.f);
         SetActorRotation(NewRot);
 
         if (bMoved)
         {
-            WalkCycle += DeltaSeconds * (BoostRemaining > 0.f ? 15.f : 11.f);
             DustAccum += DeltaSeconds;
             if (bSliding)
             {
@@ -533,5 +608,5 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
         }
     }
 
-    UpdateAnimationState(bMoved);
+    UpdateAnimationState(GroundSpeed);
 }
