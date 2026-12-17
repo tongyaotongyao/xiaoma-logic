@@ -7,7 +7,7 @@ The sponge profile and six decorations are adapted from
 Saved/CakeTileStudy/render_cake_tile_dripping.py. This file is self-contained
 because the study and its renders live in the ignored Saved directory.
 """
-from math import cos, exp, pi, sin, tau
+from math import cos, exp, hypot, pi, sin, tau
 from pathlib import Path
 import struct
 import zlib
@@ -20,7 +20,8 @@ SOURCE = Path(__file__).resolve().parents[1] / "Content" / "ImportSource" / "Boa
 NAME = "SM_OverflowCakeTile"
 SPONGE, GLAZE, CREAM = 0, 1, 5
 BOTTOM, TOP = 0.009, 0.462
-SPONGE_COLUMNS = 4 * (7 + 7)
+SPONGE_SIDE_STEPS, SPONGE_CORNER_STEPS = 7, 7
+SPONGE_COLUMNS = 4 * (SPONGE_SIDE_STEPS + SPONGE_CORNER_STEPS)
 
 
 def border_path(steps, corner_steps=None):
@@ -85,9 +86,10 @@ class CakeMesh:
                 self.face((a+row, a+row+1, b+row+1, b+row), part)
 
     def export(self):
-        # Preserve the study footprint and keep the board datum at -50 / +50 cm.
+        # Extend the sponge downward by 30 mesh cm (4.5 game cm).
+        # The playing surface and raised icing keep their existing heights.
         xy = .499 / max(max(abs(x), abs(y)) for x, y, _ in self.points)
-        vertices = [(x*xy, y*xy, -.5 + (min(z, TOP) - BOTTOM) / (TOP - BOTTOM)
+        vertices = [(x*xy, y*xy, .5 + (min(z, TOP) - TOP) * 1.30 / (TOP - BOTTOM)
                      + max(z - TOP, 0) * 1.07) for x, y, z in self.points]
         mesh = bpy.data.meshes.new(NAME)
         mesh.from_pydata(vertices, [], self.faces)
@@ -96,6 +98,11 @@ class CakeMesh:
         bpy.context.collection.objects.link(obj)
         obj.select_set(True)
         bpy.context.view_layer.objects.active = obj
+
+        outline = list(border_path(SPONGE_SIDE_STEPS, SPONGE_CORNER_STEPS))
+        distance = [0.0]
+        for a, b in zip(outline, outline[1:] + outline[:1]):
+            distance.append(distance[-1] + hypot(b[0] - a[0], b[1] - a[1]))
 
         uv = mesh.uv_layers.new(name="CakeSurface")
         recipe = mesh.uv_layers.new(name="CakePart")
@@ -107,7 +114,7 @@ class CakeMesh:
                     column = mesh.loops[index].vertex_index % SPONGE_COLUMNS
                     if column == 0 and any(v % SPONGE_COLUMNS == SPONGE_COLUMNS - 1 for v in polygon.vertices):
                         column = SPONGE_COLUMNS
-                    uv.data[index].uv = (column / SPONGE_COLUMNS, (z - BOTTOM) / (.423 - BOTTOM))
+                    uv.data[index].uv = (distance[column] / distance[-1], (z - BOTTOM) / (.423 - BOTTOM))
                 elif part == CREAM:
                     uv.data[index].uv = (0.0, max(0.0, min(1.0, (TOP - z) / .16)))
                 else:
@@ -119,10 +126,12 @@ class CakeMesh:
         if mesh.validate() or not 2500 <= triangles <= 5000:
             raise RuntimeError(f"Invalid game mesh ({triangles} triangles)")
         for triangle in mesh.loop_triangles:
+            if triangle.area <= 1e-10:
+                raise RuntimeError("The cake mesh contains a degenerate triangle")
             part = self.parts[triangle.polygon_index]
             is_top = part == GLAZE or (part == CREAM
                 and all(self.points[index][2] >= TOP for index in triangle.vertices))
-            if is_top and (triangle.area <= 1e-10 or triangle.normal.z <= 0):
+            if is_top and triangle.normal.z <= 0:
                 raise RuntimeError("A triangle on the cake top is degenerate or faces downward")
         bpy.ops.export_scene.gltf(filepath=str(SOURCE / f"{NAME}.glb"), export_format="GLB",
                                   use_selection=True, export_yup=True)
@@ -131,9 +140,10 @@ class CakeMesh:
 
 
 def cake_body(mesh):
-    outline = list(border_path(7, 7))
+    outline = list(border_path(SPONGE_SIDE_STEPS, SPONGE_CORNER_STEPS))
     # The cut texture handles fine transitions between the large sponge courses.
-    courses = ((BOTTOM, 1.005), (.023, 1.027), (.156, 1.027), (.180, 1.021),
+    courses = ((BOTTOM, .990), (.014, 1.010), (.023, 1.024), (.038, 1.027),
+               (.156, 1.027), (.180, 1.021),
                (.250, 1.029), (.347, 1.025), (.410, 1.028), (.423, 1.006))
     mesh.tube([[(x*scale, y*scale, z) for x, y, *_ in outline] for z, scale in courses], SPONGE)
 
@@ -147,7 +157,7 @@ def flowing_cream(mesh):
         (3.11, .090, .078), (3.43, .163, .101), (3.77, .108, .081),
     )
     columns = []
-    for x, y, nx, ny, angle in border_path(44):
+    for x, y, nx, ny, angle in border_path(34, 12):
         position = 4 * angle / tau
         depth = .021
         for center, length, width in flows:

@@ -225,7 +225,7 @@ def import_cake():
     half, origin = bounds.box_extent, bounds.origin
     require(abs(origin.x) < .1 and abs(origin.y) < .1 and max(half.x, half.y) <= 50.01,
             f"Cake footprint must be centered and <= 100 cm, got {bounds}")
-    require(abs(origin.z - half.z + 50) < .1 and 50 < origin.z + half.z <= 71,
+    require(abs(origin.z - half.z + 80) < .1 and 50 < origin.z + half.z <= 71,
             f"Cake base or frosting height is off the board datum, got {bounds}")
 
     texture = import_atlas()
