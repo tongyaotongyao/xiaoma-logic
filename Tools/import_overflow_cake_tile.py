@@ -21,23 +21,25 @@ SHADER = r"""
 float part = floor(Recipe.x * 8);
 float region = clamp(floor(Region + 0.5), 0, 5);
 float3 cream = float3(1.0, 0.86, 0.69);
-float3 icing = lerp(lerp(Flavor, Base, 0.87), cream, 0.20);
+float peak = max(0.001, max(Flavor.r, max(Flavor.g, Flavor.b)));
+float3 saturatedFlavor = pow(saturate(Flavor / peak), 1.38) * peak;
+float3 icing = saturate(lerp(saturatedFlavor, cream, 0.075) + (Base - Flavor) * 0.87);
 float variance = saturate(Variant) - 0.5;
 
-// Atlas tiles are 256 pixels with an 8-pixel gutter. Map between texel centers.
-float2 tileSize = float2(256.0, 256.0);
-float2 atlasSize = float2(1024.0, 512.0);
-float2 atlasInset = float2(8.5, 8.5);
+// Atlas tiles are 512 pixels with a 16-pixel gutter. Map between texel centers.
+float2 tileSize = float2(512.0, 512.0);
+float2 atlasSize = float2(2048.0, 1024.0);
+float2 atlasInset = float2(16.5, 16.5);
 float3 result = lerp(cream, icing, 0.12);
 
 if (part < 0.5)
 {
     float2 cut = saturate(Surface);
-    float2 crumbUV = (float2(2.0, 1.0) * tileSize + atlasInset + cut * 239.0) / atlasSize;
+    float2 crumbUV = (float2(2.0, 1.0) * tileSize + atlasInset + cut * 479.0) / atlasSize;
     float crumb = Texture2DSample(Atlas, AtlasSampler, crumbUV).r;
     // These are the study's vanilla, fruit preserve and sponge elevations.
     float band = 1.0 - cut.y;
-    band += 0.009 * sin(cut.x * 31.4 + variance * 3.0) + 0.004 * sin(cut.x * 71.0);
+    band += 0.009 * sin(cut.x * 31.415927 + variance * 3.0) + 0.004 * sin(cut.x * 69.115038);
     float butter = smoothstep(0.201, 0.216, band) * (1.0 - smoothstep(0.337, 0.355, band));
     butter = max(butter, smoothstep(0.656, 0.675, band) * (1.0 - smoothstep(0.804, 0.825, band)));
     float fruit = smoothstep(0.337, 0.355, band) * (1.0 - smoothstep(0.437, 0.456, band));
@@ -52,20 +54,20 @@ else if (part < 1.5)
 {
     float2 tile = float2(fmod(region, 4.0), floor(region / 4.0));
     float2 top = (saturate(Surface) - 0.5) * (1.0 + 0.04 * variance) + 0.5;
-    float2 uv = (tile * tileSize + atlasInset + top * 239.0) / atlasSize;
+    float2 uv = (tile * tileSize + atlasInset + top * 479.0) / atlasSize;
     float mask = Texture2DSample(Atlas, AtlasSampler, uv).r;
-    float offset = Texture2DSample(Atlas, AtlasSampler, uv + float2(1.4, 1.4) / atlasSize).r;
+    float offset = Texture2DSample(Atlas, AtlasSampler, uv + float2(3.0, 3.0) / atlasSize).r;
     float3 ink = lerp(icing, cream, 0.49);
     if (region >= 4)
     {
-        ink = lerp(icing, Flavor * 0.32, 0.64);
+        ink = lerp(icing, saturatedFlavor * 0.38, 0.59);
     }
-    result = saturate(lerp(icing, ink, mask * 0.91) + (mask - offset) * 0.10);
+    result = saturate(lerp(icing, ink, mask * 0.88) + (mask - offset) * 0.13);
 }
 else
 {
     // The cream blends into the top and lightens where it gathers on the side.
-    result = lerp(icing, cream, smoothstep(0.0, 0.9, 1.0 - Surface.y) * 0.47);
+    result = lerp(icing, cream, smoothstep(0.0, 0.9, 1.0 - Surface.y) * 0.32);
 }
 return result;
 """

@@ -20,6 +20,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "Content" / "ImportSource" / "Boa
 NAME = "SM_OverflowCakeTile"
 SPONGE, GLAZE, CREAM = 0, 1, 5
 BOTTOM, TOP = 0.009, 0.462
+SPONGE_COLUMNS = 4 * (7 + 7)
 
 
 def border_path(steps, corner_steps=None):
@@ -100,12 +101,13 @@ class CakeMesh:
         recipe = mesh.uv_layers.new(name="CakePart")
         for polygon, part, smooth in zip(mesh.polygons, self.parts, self.smooth):
             polygon.use_smooth = smooth
-            normal = polygon.normal
             for index in polygon.loop_indices:
                 x, y, z = self.points[mesh.loops[index].vertex_index]
                 if part == SPONGE:
-                    u = y if abs(normal.x) > abs(normal.y) else x
-                    uv.data[index].uv = ((u + 1) * .5, (z - BOTTOM) / (.423 - BOTTOM))
+                    column = mesh.loops[index].vertex_index % SPONGE_COLUMNS
+                    if column == 0 and any(v % SPONGE_COLUMNS == SPONGE_COLUMNS - 1 for v in polygon.vertices):
+                        column = SPONGE_COLUMNS
+                    uv.data[index].uv = (column / SPONGE_COLUMNS, (z - BOTTOM) / (.423 - BOTTOM))
                 elif part == CREAM:
                     uv.data[index].uv = (0.0, max(0.0, min(1.0, (TOP - z) / .16)))
                 else:
@@ -128,15 +130,11 @@ class CakeMesh:
 
 
 def cake_body(mesh):
-    outline = list(border_path(3, 3))
+    outline = list(border_path(7, 7))
     # The cut texture handles fine transitions between the large sponge courses.
     courses = ((BOTTOM, 1.005), (.023, 1.027), (.156, 1.027), (.180, 1.021),
                (.250, 1.029), (.347, 1.025), (.410, 1.028), (.423, 1.006))
     mesh.tube([[(x*scale, y*scale, z) for x, y, *_ in outline] for z, scale in courses], SPONGE)
-    rim = outline
-    glaze = ((.407, .977), (.426, .994), (.450, .994), (TOP, .982))
-    # The sponge core closes the underside of the cap.
-    mesh.tube([[(x*scale, y*scale, z) for x, y, *_ in rim] for z, scale in glaze], GLAZE)
 
 
 def flowing_cream(mesh):
@@ -148,31 +146,34 @@ def flowing_cream(mesh):
         (3.11, .090, .078), (3.43, .163, .101), (3.77, .108, .081),
     )
     columns = []
-    for x, y, nx, ny, angle in border_path(40):
+    for x, y, nx, ny, angle in border_path(44):
         position = 4 * angle / tau
         depth = .021
         for center, length, width in flows:
             distance = (position - center + 2) % 4 - 2
             width *= 1.24 if distance > 0 else 1.0
             depth += length * exp(-.50 * (distance / width)**2)
-        swell = .005 * sin(3 * angle + .4) + .003 * cos(7 * angle)
+        swell = .005 * sin(3 * angle + .4) + .002 * cos(7 * angle)
         rim = .438 + swell
         # Round over the top lip, then turn back into the sponge at the hem.
         profile = (
-            (-.164, TOP - .002),
-            (-.119, TOP + .008 + swell),
-            (-.068, TOP + .018 + swell),
-            (-.019, TOP + .012 + swell),
+            (-.203, TOP),
+            (-.126, TOP + .011 + swell),
+            (-.066, TOP + .024 + swell),
+            (-.019, TOP + .018 + swell),
             (.022, rim + .016),
             (.043, rim - depth * .16),
             (.052, rim - depth * .47),
             (.053, rim - depth * .78),
             (.048, rim - depth * .94),
             (.039, rim - depth),
-            (.023, rim - depth * .97),
+            (.012, rim - depth * .96),
         )
         columns.append([(x + nx*reach, y + ny*reach, z) for reach, z in profile])
+    start = len(mesh.points)
     mesh.ribbon(columns, CREAM)
+    # The center and the cream share the same vertices all around the join.
+    mesh.face((start + i*len(columns[0]) for i in range(len(columns))), GLAZE)
 
 
 def paint_pattern(style, size):
@@ -187,6 +188,9 @@ def paint_pattern(style, size):
     elif style == "ripple":
         for offset in (-.43, -.21, 0, .21, .43):
             lines.append([(t, .06*sin(t*9)+offset) for t in np.linspace(-.6, .6, 41)])
+    elif style == "rings":
+        for radius in (.14, .29, .45):
+            lines.append([(radius*cos(t), radius*sin(t)) for t in np.linspace(0, tau, 65)])
     elif style in ("petals", "sun"):
         loops = 5 if style == "petals" else 8
         for i in range(loops):
@@ -201,7 +205,7 @@ def paint_pattern(style, size):
 
     for line in lines:
         pixels = np.array([(x / 1.40 + .5, .5 - y / 1.40) for x, y in line]) * (size - 1)
-        radius = (.032 if len(line) == 2 and style in ("petals", "sun") else .012) * size/1.4
+        radius = (.032 if len(line) == 2 and style in ("petals", "sun") else .015) * size/1.4
         for a, b in zip(pixels, pixels[1:]):
             left, top = np.maximum(0, np.floor(np.minimum(a, b) - radius - 1)).astype(int)
             right, bottom = np.minimum(size, np.ceil(np.maximum(a, b) + radius + 2)).astype(int)
@@ -210,22 +214,26 @@ def paint_pattern(style, size):
             t = np.clip(((x-a[0])*delta[0] + (y-a[1])*delta[1]) / np.dot(delta, delta), 0, 1)
             distance = np.hypot(x - a[0] - t*delta[0], y - a[1] - t*delta[1])
             target = mask[top:bottom, left:right]
-            np.maximum(target, np.clip(radius + .65 - distance, 0, 1), out=target)
+            profile = np.clip(1.0 - (distance / radius)**2, 0, 1)
+            np.maximum(target, profile**.65, out=target)
     return mask
 
 
 def write_atlas():
-    cell, padding = 256, 8
+    cell, padding = 512, 16
     size = cell - 2*padding
     atlas = np.zeros((2*cell, 4*cell))
-    for index, style in enumerate(("ripple", "ripple", "lattice", "petals", "sun", "leaves")):
+    for index, style in enumerate(("ripple", "rings", "lattice", "petals", "sun", "leaves")):
         x, y = index % 4 * cell, index // 4 * cell
         atlas[y:y+cell, x:x+cell] = np.pad(paint_pattern(style, size), padding, mode="edge")
 
     # Fine air pockets over a coarser crumb. Edge padding protects the mask at mips.
     rng = np.random.default_rng(2871)
     fine = rng.normal(0, .075, (size, size))
-    coarse = np.repeat(np.repeat(rng.normal(0, .09, (size//3, size//3)), 3, axis=0), 3, axis=1)
+    coarse = np.repeat(np.repeat(rng.normal(0, .085, (size//6, size//6)), 6, axis=0), 6, axis=1)
+    # Wrap the crumb around the whole sponge so there is no texture jump at the join.
+    fine[:, -1] = fine[:, 0]
+    coarse[:, -1] = coarse[:, 0]
     pores = np.maximum(-coarse - .105, 0) * 1.9
     atlas[cell:, 2*cell:3*cell] = np.pad(np.clip(.68 + fine + coarse - pores, 0, 1),
                                        padding, mode="edge")
