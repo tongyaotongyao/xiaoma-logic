@@ -10,6 +10,8 @@ class UMaterialInstanceDynamic;
 class UPrimitiveComponent;
 class UStaticMesh;
 class UMaterialInterface;
+class UPoseableMeshComponent;
+class USkeletalMesh;
 
 UCLASS()
 class XIAOMALOGIC_API AXiaomaBoardActor : public AActor
@@ -49,6 +51,28 @@ private:
     FVector GetStandbyLocation(int32 ColourIndex) const;
     void UpdatePasturePony(int32 Colour, float DeltaSeconds);
     void BuildPastureProps(UStaticMesh* Cube, UMaterialInterface* BaseMaterial);
+    void AddPonyGait(int32 Colour, USkeletalMesh* Mesh);
+    void PosePonyLegs(int32 Colour, const FVector (&Hooves)[4], float Blend = 1.f);
+    void PosePonyJump(int32 Colour, float Tuck, float Push, float Blend = 1.f);
+
+    struct FPonyLeg
+    {
+        int32 Bone = INDEX_NONE;
+        FTransform Rest;
+        FTransform Parent;
+        FVector Hoof;
+    };
+
+    struct FPonyGait
+    {
+        FPonyLeg Legs[4];
+        FVector Offsets[4] = {};
+        bool bAtRest = true;
+    };
+    TArray<FPonyGait> PonyGaits;
+
+    UPROPERTY()
+    TArray<TObjectPtr<UPoseableMeshComponent>> PonyGaitMeshes;
 
     struct FPasturePony
     {
@@ -93,6 +117,7 @@ private:
         FRotator RideCloudRotation = FRotator::ZeroRotator;
         FRotator RidePonyRotation = FRotator::ZeroRotator;
         FRotator RideHeadRotation = FRotator::ZeroRotator;
+        FVector RideHooves[4] = {};
         float StartYaw = 0.f;
         float StartScale = 1.f;
     };

@@ -4,8 +4,10 @@
 #include "XiaomaMaterials.h"
 #include "XiaomaPalette.h"
 
+#include "Components/PoseableMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/RandomStream.h"
@@ -34,6 +36,8 @@ constexpr float PastureWalkSpeed = 46.f;
 constexpr float PastureStopSeconds = 2.6f;
 constexpr float PastureDrinkApproachSeconds = 0.85f;
 constexpr float PastureReturnHomeSeconds = 1.2f;
+constexpr float PonyStepLength = 30.f;
+constexpr float PonyStance = 0.64f;
 constexpr float LandingDuration = 0.24f;
 constexpr float CloudReleaseDuration = 0.27f;
 const FRotator BoardPonyRotation(0.f, 135.f, 0.f);
@@ -41,6 +45,9 @@ const FRotator StandbyPonyRotation(0.f, -90.f, 0.f);
 const FVector HeadPivot(0.f, 46.f, 110.f);
 const TCHAR* PonyColours[] = {TEXT("Blue"), TEXT("Brown"), TEXT("Pink"), TEXT("Red"), TEXT("Yellow"), TEXT("Mint")};
 enum EPonyFace : int32 { NeutralFace, CloudFace, HappyFace };
+const FName PonyLegBones[] = {
+    TEXT("leg_front_left"), TEXT("leg_front_right"), TEXT("leg_hind_left"), TEXT("leg_hind_right")
+};
 constexpr float RejectDuration = 0.45f;
 constexpr float FlashDuration = 0.28f;
 constexpr float TileBounceDuration = 0.24f;
@@ -255,6 +262,10 @@ void AXiaomaBoardActor::BuildBoard(const FXiaomaLevel& Level)
     }
 
     // 在棋盘上侧木栅栏后生成 6 匹待命区小马
+    PonyGaits.SetNum(6);
+    PonyGaitMeshes.SetNum(6);
+    USkeletalMesh* GaitBody = LoadObject<USkeletalMesh>(nullptr,
+        TEXT("/Game/Ponies/SK_PonyGaitBody.SK_PonyGaitBody"));
     for (int32 Colour = 0; Colour < 6; ++Colour)
     {
         UStaticMeshComponent* Standby = NewObject<UStaticMeshComponent>(this);
@@ -270,6 +281,7 @@ void AXiaomaBoardActor::BuildBoard(const FXiaomaLevel& Level)
         AddInstanceComponent(Standby);
         StandbyPonies.Add(Standby);
         SetPonyAppearance(Standby, Colour);
+        AddPonyGait(Colour, GaitBody);
         const FVector Home = GetStandbyLocation(Colour);
         Standby->SetRelativeLocation(Home);
         PasturePonies.Add({0.f, Home, StandbyPonyRotation});
@@ -366,6 +378,109 @@ void AXiaomaBoardActor::SetPonyExpression(UStaticMeshComponent* Pony, int32 Expr
     }
 }
 
+void AXiaomaBoardActor::AddPonyGait(int32 Colour, USkeletalMesh* Mesh)
+{
+    UStaticMeshComponent* Pony = StandbyPonies[Colour];
+    const TArray<FSkeletalMaterial>* Slots = Mesh ? &Mesh->GetMaterials() : nullptr;
+    if (!Slots || Slots->IsEmpty() || Pony->GetStaticMesh() != PonyAppearances[Colour].Body)
+    {
+        return;
+    }
+    const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
+    FPonyGait& Gait = PonyGaits[Colour];
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(PonyLegBones); ++Index)
+    {
+        FPonyLeg& Leg = Gait.Legs[Index];
+        Leg.Bone = Skeleton.FindBoneIndex(PonyLegBones[Index]);
+        if (Leg.Bone <= 0)
+        {
+            return;
+        }
+        Leg.Rest = FTransform(Mesh->GetComposedRefPoseMatrix(Leg.Bone));
+        Leg.Parent = FTransform(Mesh->GetComposedRefPoseMatrix(Skeleton.GetParentIndex(Leg.Bone)));
+        // The sole of the original round hoof is two centimeters forward of the leg axis.
+        Leg.Hoof = FVector(Leg.Rest.GetLocation().X, Leg.Rest.GetLocation().Y + 2.f, 0.f);
+    }
+    TArray<UMaterialInterface*, TInlineAllocator<6>> Materials;
+    for (const FSkeletalMaterial& Slot : *Slots)
+    {
+        FString MaterialPart = Slot.MaterialSlotName.ToString();
+        if (!MaterialPart.RemoveFromStart(TEXT("Pony_Blue_")))
+        {
+            return;
+        }
+        const FName MaterialName(*FString::Printf(TEXT("Pony_%s_%s"), PonyColours[Colour], *MaterialPart));
+        const int32 MaterialIndex = Pony->GetMaterialIndex(MaterialName);
+        UMaterialInterface* Material = Pony->GetMaterial(MaterialIndex);
+        if (!Material)
+        {
+            return;
+        }
+        Materials.Add(Material);
+    }
+
+    auto* Body = NewObject<UPoseableMeshComponent>(this);
+    Body->SetupAttachment(Pony);
+    Body->SetSkinnedAssetAndUpdate(Mesh);
+    Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+    for (int32 Index = 0; Index < Materials.Num(); ++Index)
+    {
+        Body->SetMaterial(Index, Materials[Index]);
+    }
+    Body->RegisterComponent();
+    AddInstanceComponent(Body);
+    PonyGaitMeshes[Colour] = Body;
+    // Keep the proxy visible to the board's interaction logic while the gait mesh draws the body.
+    Pony->SetRenderInMainPass(false);
+    Pony->SetRenderInDepthPass(false);
+    Pony->SetCastShadow(false);
+    Pony->SetAffectDistanceFieldLighting(false);
+    Pony->SetVisibleInRayTracing(false);
+}
+
+void AXiaomaBoardActor::PosePonyLegs(int32 Colour, const FVector (&Offsets)[4], float Blend)
+{
+    UPoseableMeshComponent* Body = PonyGaitMeshes[Colour];
+    if (!Body)
+    {
+        return;
+    }
+    FPonyGait& Gait = PonyGaits[Colour];
+    bool bAtRest = true;
+    for (const FVector& Offset : Offsets)
+    {
+        bAtRest &= (Offset * Blend).IsNearlyZero();
+    }
+    if (bAtRest && Gait.bAtRest)
+    {
+        return;
+    }
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(PonyLegBones); ++Index)
+    {
+        const FPonyLeg& Leg = Gait.Legs[Index];
+        Gait.Offsets[Index] = Offsets[Index] * Blend;
+        const FVector From = Leg.Hoof - Leg.Rest.GetLocation();
+        const FVector To = From + Gait.Offsets[Index];
+        const FQuat Swing = FQuat::FindBetweenNormals(From.GetSafeNormal(), To.GetSafeNormal());
+        // Rotate around the shoulder, then absorb a small change in reach at the soft upper joint.
+        const FVector Reach = (To - Swing.RotateVector(From)).GetClampedToMaxSize(13.f);
+        const FTransform Pose(Swing * Leg.Rest.GetRotation(), Leg.Rest.GetLocation() + Reach,
+            Leg.Rest.GetScale3D());
+        Body->BoneSpaceTransforms[Leg.Bone] = Pose.GetRelativeTransform(Leg.Parent);
+    }
+    Gait.bAtRest = bAtRest;
+    Body->MarkRefreshTransformDirty();
+}
+
+void AXiaomaBoardActor::PosePonyJump(int32 Colour, float Tuck, float Push, float Blend)
+{
+    const FVector Front(0.f, -13.f * Tuck, 22.f * Tuck);
+    const FVector Hind(0.f, 8.f * Tuck - 12.f * Push, 15.f * Tuck);
+    const FVector Offsets[4] = {Front, Front * 0.92f, Hind * 0.90f, Hind};
+    PosePonyLegs(Colour, Offsets, Blend);
+}
+
 void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uint8>& Cells, bool bAnimate,
     int32 AnimatedCell)
 {
@@ -399,6 +514,7 @@ void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uin
             Carrier->SetRelativeLocation(PasturePonies[Colour].GroundPosition);
             Carrier->SetRelativeRotation(StandbyPonyRotation);
             Carrier->SetRelativeScale3D(FVector(Carrier->GetStaticMesh() == FallbackPonyMesh ? 0.38f : 0.48f));
+            PosePonyJump(Colour, 0.f, 0.f);
             SetPonyExpression(Carrier, NeutralFace, FRotator::ZeroRotator);
             Clouds[Colour]->SetVisibility(false, true);
         }
@@ -418,6 +534,7 @@ void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uin
                 Flight.CloudRemaining = Cloud->IsVisible() ? CloudReleaseDuration : 0.f;
                 Flight.CloudReleaseScale = Cloud->GetRelativeScale3D();
                 Carrier->SetRelativeRotation(bRecall ? PasturePonies[Colour].Facing : BoardPonyRotation);
+                PosePonyJump(Colour, 0.f, 0.f);
                 SetPonyExpression(Carrier, NeutralFace, FRotator::ZeroRotator);
                 Flight.bStandbyVisible = !PlacedByRegion[Colour];
                 continue;
@@ -445,6 +562,10 @@ void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uin
                 Flight.RidePonyRotation = Carrier->GetRelativeRotation();
                 const FPonyFace* Face = PonyFaces.Find(Carrier);
                 Flight.RideHeadRotation = Face ? Face->Head->GetRelativeRotation() : FRotator::ZeroRotator;
+                for (int32 Index = 0; Index < UE_ARRAY_COUNT(PonyLegBones); ++Index)
+                {
+                    Flight.RideHooves[Index] = PonyGaits[Colour].Offsets[Index];
+                }
             }
             if (!bReverseFlight)
             {
@@ -463,6 +584,7 @@ void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uin
                 Carrier->SetRelativeLocation(Flight.Start);
                 Carrier->SetRelativeRotation(FRotator(0.f, Flight.StartYaw, 0.f));
                 Carrier->SetRelativeScale3D(FVector(Flight.StartScale));
+                PosePonyJump(Colour, 0.f, 0.f);
                 SetPonyExpression(Carrier, NeutralFace, FRotator::ZeroRotator);
                 Clouds[Colour]->SetVisibility(false, true);
             }
@@ -681,6 +803,11 @@ void AXiaomaBoardActor::PosePonyHop(UStaticMeshComponent* Pony, const FVector& R
     Pony->SetRelativeScale3D(FVector(1.f + Shape, 1.f + Shape, 1.f - Shape) * Scale);
     SetPonyExpression(Pony, Phase < 1.f ? HappyFace : NeutralFace,
         FRotator(-4.f * Arc, Side * 0.65f, 0.f));
+    if (bStandby)
+    {
+        const int32 Colour = StandbyPonies.IndexOfByKey(Pony);
+        PosePonyJump(Colour, Arc * (0.50f + 0.50f * Air), Arc * (1.f - Air), Intensity);
+    }
 }
 
 void AXiaomaBoardActor::UpdatePonyFlight(int32 Colour, float DeltaSeconds)
@@ -743,6 +870,7 @@ void AXiaomaBoardActor::UpdatePonyFlight(int32 Colour, float DeltaSeconds)
             Pony->SetRelativeRotation(FRotator(0.f, Yaw, 10.f * Arc * (1.f - 2.f * Air) - 6.f * Squash));
             const float Shape = 0.14f * Squash - 0.07f * Arc;
             Pony->SetRelativeScale3D(Flight.StartScale * FVector(1.f + Shape, 1.f + Shape, 1.f - Shape));
+            PosePonyJump(Colour, Arc * (0.55f + 0.45f * Air), Arc * (1.f - Air));
             SetPonyExpression(Pony, Air > 0.f ? CloudFace : NeutralFace, FRotator(0.f, 0.f, -7.f * Arc));
             return;
         }
@@ -787,6 +915,17 @@ void AXiaomaBoardActor::UpdatePonyFlight(int32 Colour, float DeltaSeconds)
         Flight.bSkipBoarding ? FMath::Lerp(Flight.RidePonyRotation.Roll, Roll, Turn) : Roll));
     SetPonyExpression(Pony, CloudFace, Flight.bSkipBoarding
         ? FQuat::Slerp(Flight.RideHeadRotation.Quaternion(), HeadTilt.Quaternion(), Turn).Rotator() : HeadTilt);
+    const FVector Front(0.f, -6.f * Arc, 6.f * Arc);
+    const FVector Hind(0.f, 5.f * Arc, 2.f * Arc);
+    FVector RideOffsets[4] = {Front, Front, Hind, Hind};
+    if (Flight.bSkipBoarding)
+    {
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(PonyLegBones); ++Index)
+        {
+            RideOffsets[Index] = FMath::Lerp(Flight.RideHooves[Index], RideOffsets[Index], Turn);
+        }
+    }
+    PosePonyLegs(Colour, RideOffsets);
     if (T < 1.f)
     {
         return;
@@ -892,22 +1031,75 @@ void AXiaomaBoardActor::UpdatePasturePony(int32 Colour, float DeltaSeconds)
     float Activity = 0.f;
     float Stride = 0.f;
     bool bDrinking = false;
+    const bool bArticulated = PonyGaitMeshes[Colour] != nullptr;
+    FVector HoofOffsets[4] = {};
+    const auto PlatformStep = [](double X)
+    {
+        const float Edge = FMath::Abs(X - PasturePlatformCenterX) - PasturePlatformHalfWidth;
+        return FMath::SmoothStep(-PastureEdgeStepHalfWidth, PastureEdgeStepHalfWidth, Edge);
+    };
     auto Walk = [&](const FVector& Start, const FVector& End, float Seconds, float StartYaw, float EndYaw)
     {
         const float Blend = FMath::SmoothStep(0.f, Seconds, Time);
         Position = FMath::Lerp(Start, End, Blend);
         // Carry the hooves over the lip in both directions, then settle on the local surface.
-        const float EdgeDistance = FMath::Abs(Position.X - PasturePlatformCenterX) - PasturePlatformHalfWidth;
-        const float Step = FMath::SmoothStep(-PastureEdgeStepHalfWidth, PastureEdgeStepHalfWidth, EdgeDistance);
+        const float Step = PlatformStep(Position.X);
         Position.Z = Home.Z + (MeadowFloorZ - PastureFloorZ) * Step + 11.f * FMath::Sin(PI * Step);
         const float Heading = (End - Start).Rotation().Yaw - 90.f;
         const float TurnSeconds = FMath::Min(0.85f, 0.28f * Seconds);
-        const float TurnIn = FMath::SmoothStep(0.f, TurnSeconds, Time);
-        const float TurnOut = FMath::SmoothStep(Seconds - TurnSeconds, Seconds, Time);
-        Yaw = StartYaw + TurnIn * FMath::FindDeltaAngleDegrees(StartYaw, Heading)
-            + TurnOut * FMath::FindDeltaAngleDegrees(Heading, EndYaw);
-        const float Distance = FVector::Dist2D(Start, End) * Blend;
-        Stride = FMath::Sin(2.f * PI * Distance / 24.f) * FMath::Sin(PI * Time / Seconds);
+        const auto YawAtTime = [&](float At)
+        {
+            const float TurnIn = FMath::SmoothStep(0.f, TurnSeconds, At);
+            const float TurnOut = FMath::SmoothStep(Seconds - TurnSeconds, Seconds, At);
+            return StartYaw + TurnIn * FMath::FindDeltaAngleDegrees(StartYaw, Heading)
+                + TurnOut * FMath::FindDeltaAngleDegrees(Heading, EndYaw);
+        };
+        Yaw = YawAtTime(Time);
+        const float Length = FVector::Dist2D(Start, End);
+        const float Distance = Length * Blend;
+        if (!bArticulated)
+        {
+            Stride = FMath::Sin(2.f * PI * Distance / 24.f) * FMath::Sin(PI * Time / Seconds);
+            return;
+        }
+
+        const float FootfallStrength = FMath::SmoothStep(0.f, 4.f, FMath::Min(Distance, Length - Distance));
+        const float CycleDistance = Distance / PonyStepLength;
+        Stride = 0.40f * FMath::Sin(4.f * PI * CycleDistance) * FootfallStrength;
+        const FRotator Facing(0.f, Yaw, 0.f);
+        constexpr float Scale = 0.48f;
+        constexpr float FootfallPhase[4] = {0.f, 0.50f, 0.25f, 0.75f};
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(PonyLegBones); ++Index)
+        {
+            const FVector Sole = PonyGaits[Colour].Legs[Index].Hoof;
+            const auto FootprintAt = [&](float Along)
+            {
+                const float Alpha = FMath::Clamp(Along / Length, 0.f, 1.f);
+                // Invert smoothstep to match the heading at the time of the footfall.
+                const float At = Seconds * (0.5f - FMath::Sin(FMath::Asin(1.f - 2.f * Alpha) / 3.f));
+                const FRotator FootFacing(0.f, YawAtTime(At), 0.f);
+                FVector Point = FMath::Lerp(Start, End, Alpha) + FootFacing.RotateVector(Sole * Scale);
+                Point.Z = FMath::Lerp(Home.Z, Home.Z + MeadowFloorZ - PastureFloorZ, PlatformStep(Point.X));
+                return Point;
+            };
+            const float Phase = FMath::Frac(CycleDistance + FootfallPhase[Index]);
+            const float Plant = Distance + (0.5f * PonyStance - Phase) * PonyStepLength;
+            FVector StepTarget = FootprintAt(Plant);
+            float Lift = 0.f;
+            if (Phase > PonyStance)
+            {
+                const float Swing = (Phase - PonyStance) / (1.f - PonyStance);
+                StepTarget = FMath::Lerp(StepTarget, FootprintAt(Plant + PonyStepLength),
+                    FMath::SmoothStep(0.f, 1.f, Swing));
+                Lift = 5.7f * FMath::Square(FMath::Sin(PI * Swing));
+            }
+            FVector Local = Facing.UnrotateVector(StepTarget - Position) / Scale - Sole;
+            Local.Z = 0.f;
+            HoofOffsets[Index] = FootfallStrength * Local.GetClampedToMaxSize(24.f);
+            HoofOffsets[Index].Z = FootfallStrength
+                * (FMath::Clamp(StepTarget.Z - Position.Z, -9.5, 8.0) + Lift - 1.4f * FMath::Abs(Stride))
+                / Scale;
+        }
     };
     auto LowerHead = [&](const FVector& Spot, float Facing)
     {
@@ -956,7 +1148,8 @@ void AXiaomaBoardActor::UpdatePasturePony(int32 Colour, float DeltaSeconds)
     const float Compression = Activity * (bDrinking ? 0.14f : 0.19f);
     Pony->SetRelativeScale3D(FVector(1.f, 1.f, 1.f - Compression) * BaseScale);
     Pony->SetRelativeLocation(Position + FVector(0.f, 0.f, 1.4f * FMath::Abs(Stride)));
-    Pony->SetRelativeRotation(FRotator(2.f * Stride, Yaw, 2.5f * Stride));
+    Pony->SetRelativeRotation(bArticulated ? PonyState.Facing : FRotator(2.f * Stride, Yaw, 2.5f * Stride));
+    PosePonyLegs(Colour, HoofOffsets);
     SetPonyExpression(Pony, NeutralFace,
         FRotator(0.f, Activity * Nibble, Activity * ((bDrinking ? 60.f : 58.f) + 2.f * Nibble)));
 }
@@ -983,6 +1176,13 @@ void AXiaomaBoardActor::Tick(float DeltaSeconds)
             StandbyRejectTime[Colour] = FMath::Max(0.f, StandbyRejectTime[Colour] - DeltaSeconds);
             const float T = 1.f - StandbyRejectTime[Colour] / RejectDuration;
             const float Shake = 24.f * FMath::Sin(T * PI * 4.f) * FMath::Sin(T * PI);
+            FVector Hooves[4];
+            const float Settle = StandbyRejectTime[Colour] > 0.f ? FMath::Exp(-18.f * DeltaSeconds) : 0.f;
+            for (int32 Index = 0; Index < UE_ARRAY_COUNT(PonyLegBones); ++Index)
+            {
+                Hooves[Index] = PonyGaits[Colour].Offsets[Index] * Settle;
+            }
+            PosePonyLegs(Colour, Hooves);
             if (PonyFaces.Contains(Pony))
             {
                 SetPonyExpression(Pony, NeutralFace, FRotator(0.f, Shake, 0.f));
@@ -1070,6 +1270,7 @@ void AXiaomaBoardActor::Tick(float DeltaSeconds)
             const float T = FMath::Clamp((IntroElapsed - Delay) / 0.36f, 0.f, 1.f);
             const float Arc = FMath::Sin(T * PI) * 85.f + (1.f - T) * 110.f;
             StandbyPonies[Colour]->SetRelativeLocation(GetStandbyLocation(Colour) + FVector(0.f, 0.f, Arc));
+            PosePonyJump(Colour, FMath::Sin(PI * T), 0.f);
         }
         if (IntroElapsed >= TotalIntro)
         {
@@ -1138,6 +1339,7 @@ void AXiaomaBoardActor::SkipIntroSequence()
             PasturePonies[c] = {0.f, GetStandbyLocation(c), StandbyPonyRotation};
             StandbyPonies[c]->SetRelativeLocation(PasturePonies[c].GroundPosition);
             StandbyPonies[c]->SetRelativeRotation(PasturePonies[c].Facing);
+            PosePonyJump(c, 0.f, 0.f);
         }
     }
 }

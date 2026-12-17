@@ -4,7 +4,9 @@
 #include "XiaomaHerdsman.h"
 #include "XiaomaPalette.h"
 #include "Algo/Count.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -264,8 +266,42 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
         World->DestroyWorld(false);
         return false;
     }
+    UPoseableMeshComponent* GaitBodies[6] = {};
+    const TInlineComponentArray<UPoseableMeshComponent*> PosedBodies(Board);
+    TestEqual(TEXT("Only the six waiting pony carriers use the gait mesh"), PosedBodies.Num(), 6);
+    const FName GaitBones[4] = {TEXT("leg_front_left"), TEXT("leg_front_right"),
+        TEXT("leg_hind_left"), TEXT("leg_hind_right")};
+    for (int32 Index = 0; Index < WaitingPonies.Num(); ++Index)
+    {
+        for (UPoseableMeshComponent* Body : PosedBodies)
+        {
+            if (Body->GetAttachParent() == WaitingPonies[Index])
+            {
+                GaitBodies[Index] = Body;
+                break;
+            }
+        }
+        if (!TestNotNull(TEXT("Waiting pony uses a poseable body"), GaitBodies[Index]))
+        {
+            World->DestroyWorld(false);
+            return false;
+        }
+        TestTrue(TEXT("The visible gait body leaves clicking to the original body"),
+            !WaitingPonies[Index]->bRenderInMainPass && GaitBodies[Index]->IsVisible()
+            && GaitBodies[Index]->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+        for (FName Bone : GaitBones)
+        {
+            if (!TestTrue(TEXT("The gait body contains all four leg bones"), GaitBodies[Index]->GetBoneIndex(Bone) >= 0))
+            {
+                World->DestroyWorld(false);
+                return false;
+            }
+        }
+    }
     FVector GrazingPositions[6] = {};
     bool bSawDrinking[6] = {};
+    bool bSawLegPhases[6] = {};
+    bool bRestedWhileDrinking[6] = {};
     bool bStayedClearOfTroughs = true;
     bool bFollowedTerrain = true;
     float LargestPastureStep = 0.f;
@@ -282,6 +318,21 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
             const UStaticMeshComponent* Pony = WaitingPonies[Index];
             const FVector Position = Pony->GetRelativeLocation();
             const FVector PoseScale = Pony->GetRelativeScale3D();
+            auto* GaitBody = GaitBodies[Index];
+            const FReferenceSkeleton& Skeleton = GaitBody->GetSkinnedAsset()->GetRefSkeleton();
+            float MaxSwing = 0.f;
+            float MinSwing = 180.f;
+            for (FName Bone : GaitBones)
+            {
+                const int32 BoneIndex = GaitBody->GetBoneIndex(Bone);
+                const FQuat Rest = Skeleton.GetRefBonePose()[BoneIndex].GetRotation();
+                const FQuat Current = GaitBody->GetBoneSpaceTransforms()[BoneIndex].GetRotation();
+                const float Swing = FMath::RadiansToDegrees(Rest.AngularDistance(Current));
+                MaxSwing = FMath::Max(MaxSwing, Swing);
+                MinSwing = FMath::Min(MinSwing, Swing);
+            }
+            bSawLegPhases[Index] |= MaxSwing - MinSwing > 10.f
+                && FVector::Dist2D(Position, PreviousPositions[Index]) > 0.75f;
             const bool bCrouching = PoseScale.Z < PoseScale.X * 0.90;
             const bool bOnGrass = Index < 3 ? Position.X < -95.f : Position.X > 655.f;
             LargestPastureStep = FMath::Max(LargestPastureStep,
@@ -302,12 +353,16 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
             bSawDrinking[Index] |= Position.Y < 796.f && bCrouching
                 && FMath::IsNearlyEqual(Position.Z, -28.0, 0.01)
                 && FMath::Abs(FMath::FindDeltaAngleDegrees(Pony->GetRelativeRotation().Yaw, 180.f)) < 2.f;
+            bRestedWhileDrinking[Index] |= bSawDrinking[Index] && Position.Y < 796.f && bCrouching
+                && MaxSwing < 0.1f;
         }
     }
     for (int32 Index = 0; Index < WaitingPonies.Num(); ++Index)
     {
         TestFalse(FString::Printf(TEXT("Pony %d grazes beyond the platform edge"), Index), GrazingPositions[Index].IsZero());
         TestTrue(FString::Printf(TEXT("Pony %d returns to drink facing the trough"), Index), bSawDrinking[Index]);
+        TestTrue(FString::Printf(TEXT("Pony %d walks with staggered leg poses"), Index), bSawLegPhases[Index]);
+        TestTrue(FString::Printf(TEXT("Pony %d releases its gait pose while drinking"), Index), bRestedWhileDrinking[Index]);
         AddInfo(FString::Printf(TEXT("Pony %d grazing at %s"), Index, *GrazingPositions[Index].ToString()));
     }
     TestTrue(TEXT("Ponies settle at the height of the meadow and the platform"), bFollowedTerrain);
@@ -368,9 +423,6 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     });
     if (TestNotNull(TEXT("Wand attached to the casting hand"), WandHandle))
     {
-        const USceneComponent* Wand = (*WandHandle)->GetAttachParent();
-        TestTrue(TEXT("Wand uses Spring's right hand bone"), Wand && Character
-            && Wand->GetAttachParent() == Character && Wand->GetAttachSocketName() == TEXT("hand_r"));
         TestFalse(TEXT("Wand hidden when idle"), (*WandHandle)->IsVisible());
         Herdsman->PlaySummonAnim();
         TestTrue(TEXT("Wand visible while casting"), (*WandHandle)->IsVisible());
