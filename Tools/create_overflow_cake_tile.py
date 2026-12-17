@@ -119,10 +119,11 @@ class CakeMesh:
         if mesh.validate() or not 2500 <= triangles <= 5000:
             raise RuntimeError(f"Invalid game mesh ({triangles} triangles)")
         for triangle in mesh.loop_triangles:
-            if (self.parts[triangle.polygon_index] == CREAM
-                    and all(self.points[index][2] > TOP for index in triangle.vertices)
-                    and triangle.normal.z <= 0):
-                raise RuntimeError("A triangle on the top of the cream rim faces downward")
+            part = self.parts[triangle.polygon_index]
+            is_top = part == GLAZE or (part == CREAM
+                and all(self.points[index][2] >= TOP for index in triangle.vertices))
+            if is_top and (triangle.area <= 1e-10 or triangle.normal.z <= 0):
+                raise RuntimeError("A triangle on the cake top is degenerate or faces downward")
         bpy.ops.export_scene.gltf(filepath=str(SOURCE / f"{NAME}.glb"), export_format="GLB",
                                   use_selection=True, export_yup=True)
         bounds = [(round(100 * min(a), 3), round(100 * max(a), 3)) for a in zip(*vertices)]
@@ -157,9 +158,9 @@ def flowing_cream(mesh):
         rim = .438 + swell
         # Round over the top lip, then turn back into the sponge at the hem.
         profile = (
-            (-.203, TOP),
-            (-.126, TOP + .011 + swell),
-            (-.066, TOP + .024 + swell),
+            (-.123, TOP),
+            (-.095, TOP + .011 + swell),
+            (-.056, TOP + .024 + swell),
             (-.019, TOP + .018 + swell),
             (.022, rim + .016),
             (.043, rim - depth * .16),
@@ -172,8 +173,14 @@ def flowing_cream(mesh):
         columns.append([(x + nx*reach, y + ny*reach, z) for reach, z in profile])
     start = len(mesh.points)
     mesh.ribbon(columns, CREAM)
-    # The center and the cream share the same vertices all around the join.
-    mesh.face((start + i*len(columns[0]) for i in range(len(columns))), GLAZE)
+    # Share the cream's inner ring. A fan keeps collinear side samples from
+    # producing zero-area triangles when the top is triangulated.
+    center = len(mesh.points)
+    mesh.points.append((0, 0, TOP))
+    for i in range(len(columns)):
+        a = start + i*len(columns[0])
+        b = start + ((i+1) % len(columns))*len(columns[0])
+        mesh.face((center, a, b), GLAZE)
 
 
 def paint_pattern(style, size):
