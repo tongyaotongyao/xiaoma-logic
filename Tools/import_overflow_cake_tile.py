@@ -152,11 +152,15 @@ def build_material(texture):
     recipe_x = node(unreal.MaterialExpressionComponentMask, -420, 360, r=True)
     require(EDIT.connect_material_expressions(inputs["Recipe"], "", recipe_x, ""),
             "Could not connect recipe coordinate")
-    roughness = node(unreal.MaterialExpressionLinearInterpolate, -170, 410,
-                     const_a=.82, const_b=.34)
-    # Recipe.x begins at 1/16 and climbs by 1/8 per category.
-    ramp = node(unreal.MaterialExpressionMultiply, -250, 300, const_b=4.0)
-    require(EDIT.connect_material_expressions(recipe_x, "", ramp, "A"), "Could not scale roughness ramp")
+    roughness = node(unreal.MaterialExpressionLinearInterpolate, 70, 410,
+                     const_a=.70, const_b=.34)
+    # The glaze and cream share a satin finish across their seam.
+    sponge_zero = node(unreal.MaterialExpressionSubtract, -300, 410, const_b=1.0 / 16)
+    require(EDIT.connect_material_expressions(recipe_x, "", sponge_zero, "A"),
+            "Could not set sponge roughness origin")
+    ramp = node(unreal.MaterialExpressionMultiply, -170, 410, const_b=8.0)
+    require(EDIT.connect_material_expressions(sponge_zero, "", ramp, "A"),
+            "Could not scale roughness ramp")
     clamped = node(unreal.MaterialExpressionSaturate, -90, 290)
     require(EDIT.connect_material_expressions(ramp, "", clamped, ""), "Could not clamp roughness ramp")
     require(EDIT.connect_material_expressions(clamped, "", roughness, "Alpha"),

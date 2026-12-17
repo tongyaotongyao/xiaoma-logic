@@ -41,7 +41,7 @@ def border_path(steps, corner_steps=None):
             else:
                 theta = (distance - straight) / radius
                 nx, ny = sin(theta), -cos(theta)
-                u, v = center + radius * nx, -center + radius
+                u, v = center + radius * nx, -center + radius * ny
             yield u*c - v*s, u*s + v*c, nx*c - ny*s, nx*s + ny*c, tau * (side + distance / (straight + arc))
 
 
@@ -116,6 +116,11 @@ class CakeMesh:
         triangles = len(mesh.loop_triangles)
         if mesh.validate() or not 2500 <= triangles <= 5000:
             raise RuntimeError(f"Invalid game mesh ({triangles} triangles)")
+        for triangle in mesh.loop_triangles:
+            if (self.parts[triangle.polygon_index] == CREAM
+                    and all(self.points[index][2] > TOP for index in triangle.vertices)
+                    and triangle.normal.z <= 0):
+                raise RuntimeError("A triangle on the top of the cream rim faces downward")
         bpy.ops.export_scene.gltf(filepath=str(SOURCE / f"{NAME}.glb"), export_format="GLB",
                                   use_selection=True, export_yup=True)
         bounds = [(round(100 * min(a), 3), round(100 * max(a), 3)) for a in zip(*vertices)]
