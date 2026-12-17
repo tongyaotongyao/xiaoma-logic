@@ -1,13 +1,13 @@
-"""Build the accepted dripping cake study as a single game mesh and mask atlas.
+"""Build the soft icing cake tile as a single game mesh and mask atlas.
 
 Run with Blender 4.0 in background mode:
     blender -b --factory-startup --python-exit-code 1 --python Tools/create_overflow_cake_tile.py
 
-Profile equations, drip placement and the six decorations are adapted from
+The sponge profile and six decorations are adapted from
 Saved/CakeTileStudy/render_cake_tile_dripping.py. This file is self-contained
 because the study and its renders live in the ignored Saved directory.
 """
-from math import cos, pi, sin, tau
+from math import cos, exp, pi, sin, tau
 from pathlib import Path
 import struct
 import zlib
@@ -18,7 +18,7 @@ import numpy as np
 
 SOURCE = Path(__file__).resolve().parents[1] / "Content" / "ImportSource" / "Board"
 NAME = "SM_OverflowCakeTile"
-SPONGE, GLAZE, FRILL, FOLD, DRIP, CREAM, PEARL = range(7)
+SPONGE, GLAZE, CREAM = 0, 1, 5
 BOTTOM, TOP = 0.009, 0.462
 
 
@@ -106,6 +106,8 @@ class CakeMesh:
                 if part == SPONGE:
                     u = y if abs(normal.x) > abs(normal.y) else x
                     uv.data[index].uv = ((u + 1) * .5, (z - BOTTOM) / (.423 - BOTTOM))
+                elif part == CREAM:
+                    uv.data[index].uv = (0.0, max(0.0, min(1.0, (TOP - z) / .16)))
                 else:
                     uv.data[index].uv = ((x + .70) / 1.40, (y + .70) / 1.40)
                 recipe.data[index].uv = ((part + .5) / 8, .5)
@@ -132,84 +134,40 @@ def cake_body(mesh):
     mesh.tube([[(x*scale, y*scale, z) for x, y, *_ in rim] for z, scale in glaze], GLAZE)
 
 
-def frosting_folds(mesh):
-    for part, inset, base, phase, width, relief in (
-        (FRILL, -.019, .425, 1.06, .140, .047),
-        (FOLD, .031, .488, 0, .141, .066),
-    ):
-        columns = []
-        for u, v, nx, ny, angle in border_path(16):
-            scallop = .5 + .5*sin(6*angle + phase + .16*sin(12*angle))
-            column = []
-            for t in (0, .35, .65, .87, 1):
-                bulge = sin(pi*t)**1.2
-                wave = .5 + .5*sin(6*angle + phase - .8*t)
-                reach = -inset + width*(t - .56) + .025*scallop*t - .047*t**5
-                if part == FRILL and t > .58:
-                    reach = max(reach, .040 * min(1, (t - .58)/.26))
-                height = base + relief*bulge*(.57 + .43*wave) + .044*sin(6*angle + phase)*t**1.4 - .049*t*t
-                column.append((u + nx*reach, v + ny*reach, height))
-            columns.append(column)
-        mesh.ribbon(columns, part)
-
-
-def overflowing_icing(mesh):
-    sides = (
-        ((-.74,.091,.048),(-.46,.163,.061),(-.14,.102,.052),(.15,.208,.068),(.46,.112,.050),(.76,.160,.056)),
-        ((-.75,.133,.054),(-.41,.099,.050),(-.12,.183,.068),(.23,.112,.052),(.54,.169,.059),(.77,.094,.047)),
-        ((-.73,.159,.058),(-.40,.115,.051),(-.07,.194,.065),(.25,.090,.049),(.55,.143,.057),(.76,.105,.047)),
-        ((-.76,.104,.049),(-.48,.190,.064),(-.17,.100,.051),(.14,.148,.052),(.45,.197,.064),(.76,.109,.048)),
+def flowing_cream(mesh):
+    # Distances around the perimeter are expressed in side lengths, with wraparound.
+    flows = (
+        (.19, .096, .073), (.48, .167, .094), (.77, .076, .068),
+        (1.14, .056, .076), (1.37, .149, .082), (1.69, .112, .101),
+        (2.16, .143, .087), (2.45, .072, .066), (2.73, .158, .115),
+        (3.11, .090, .078), (3.43, .163, .101), (3.77, .108, .081),
     )
-    for side, drips in enumerate(sides):
-        ca, sa = cos(side*pi/2), sin(side*pi/2)
-        for center, length, width in drips:
-            stages = (
-                (.493, -.974, .74, .020), (.442, -1.007, 1.00, .023),
-                (.404, -1.024, .73, .017), (.405 - length*.54, -1.030, .56, .018),
-                (.405 - length, -1.035, .20, .007),
-            )
-            rings = []
-            for z, v, mult, depth in stages:
-                ring = []
-                for j in range(6):
-                    phi = tau*j/6 + pi/6
-                    u = center + width*mult*cos(phi)
-                    offset = v + depth*sin(phi)
-                    ring.append((u*ca - offset*sa, u*sa + offset*ca, z))
-                rings.append(ring)
-            mesh.tube(rings, DRIP, descending=True)
-
-
-def piped_border(mesh):
-    for side in range(4):
-        ca, sa = cos(side*pi/2), sin(side*pi/2)
-        for i in range(9):
-            center = -.68 + i*.17
-            rings = []
-            for t in (0, .24, .60, 1):
-                bulk = sin(pi*(.074 + .89*t))**.68 * (1.18 - .46*t)
-                u = center + (t - .48)*.208
-                ring = []
-                for j in range(6):
-                    theta = j*tau/6 + .45*t
-                    groove = 1 + .16*cos(3*theta - 2.4*t)
-                    v = -.807 + .014*sin(pi*t) + .066*cos(theta)*bulk*groove
-                    z = .479 + .022*bulk + .050*sin(theta)*bulk*groove
-                    ring.append((u*ca - v*sa, u*sa + v*ca, z))
-                rings.append(ring)
-            mesh.tube(rings, CREAM)
-
-    for x in (-.795, .795):
-        for y in (-.795, .795):
-            swirl = [[(x + radius*cos(j*tau/8 + twist), y + radius*sin(j*tau/8 + twist), z)
-                      for j in range(8)]
-                     for z, radius, twist in ((.469,.073,0), (.511,.060,.27),
-                                              (.568,.043,.54), (.616,.019,1.08))]
-            mesh.tube(swirl, CREAM)
-            pearl = [[(x + radius*cos(j*tau/8), y + radius*sin(j*tau/8), z)
-                      for j in range(8)]
-                     for z, radius in ((.601,.015), (.627,.034), (.652,.011))]
-            mesh.tube(pearl, PEARL)
+    columns = []
+    for x, y, nx, ny, angle in border_path(40):
+        position = 4 * angle / tau
+        depth = .021
+        for center, length, width in flows:
+            distance = (position - center + 2) % 4 - 2
+            width *= 1.24 if distance > 0 else 1.0
+            depth += length * exp(-.50 * (distance / width)**2)
+        swell = .005 * sin(3 * angle + .4) + .003 * cos(7 * angle)
+        rim = .438 + swell
+        # Round over the top lip, then turn back into the sponge at the hem.
+        profile = (
+            (-.164, TOP - .002),
+            (-.119, TOP + .008 + swell),
+            (-.068, TOP + .018 + swell),
+            (-.019, TOP + .012 + swell),
+            (.022, rim + .016),
+            (.043, rim - depth * .16),
+            (.052, rim - depth * .47),
+            (.053, rim - depth * .78),
+            (.048, rim - depth * .94),
+            (.039, rim - depth),
+            (.023, rim - depth * .97),
+        )
+        columns.append([(x + nx*reach, y + ny*reach, z) for reach, z in profile])
+    mesh.ribbon(columns, CREAM)
 
 
 def paint_pattern(style, size):
@@ -287,8 +245,6 @@ if __name__ == "__main__":
     bpy.ops.object.delete(use_global=False)
     cake = CakeMesh()
     cake_body(cake)
-    frosting_folds(cake)
-    overflowing_icing(cake)
-    piped_border(cake)
+    flowing_cream(cake)
     cake.export()
     write_atlas()

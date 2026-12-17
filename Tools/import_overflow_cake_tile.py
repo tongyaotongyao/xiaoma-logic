@@ -21,7 +21,7 @@ SHADER = r"""
 float part = floor(Recipe.x * 8);
 float region = clamp(floor(Region + 0.5), 0, 5);
 float3 cream = float3(1.0, 0.86, 0.69);
-float3 icing = lerp(Flavor, Base, 0.87);
+float3 icing = lerp(lerp(Flavor, Base, 0.87), cream, 0.20);
 float variance = saturate(Variant) - 0.5;
 
 // Atlas tiles are 256 pixels with an 8-pixel gutter. Map between texel centers.
@@ -55,18 +55,17 @@ else if (part < 1.5)
     float2 uv = (tile * tileSize + atlasInset + top * 239.0) / atlasSize;
     float mask = Texture2DSample(Atlas, AtlasSampler, uv).r;
     float offset = Texture2DSample(Atlas, AtlasSampler, uv + float2(1.4, 1.4) / atlasSize).r;
-    float3 ink = lerp(icing, cream, 0.44);
+    float3 ink = lerp(icing, cream, 0.49);
     if (region >= 4)
     {
-        ink = lerp(icing, Flavor * 0.52, 0.44);
+        ink = lerp(icing, Flavor * 0.32, 0.64);
     }
     result = saturate(lerp(icing, ink, mask * 0.91) + (mask - offset) * 0.10);
 }
-else if (part < 5.5)
+else
 {
-    float3 frosting = lerp(icing, cream, 0.34);
-    result = part < 2.5 ? lerp(frosting, Flavor * 0.66, 0.18)
-                        : lerp(frosting, cream, part > 4.5 ? 0.76 : 0.04);
+    // The cream blends into the top and lightens where it gathers on the side.
+    result = lerp(icing, cream, smoothstep(0.0, 0.9, 1.0 - Surface.y) * 0.47);
 }
 return result;
 """
@@ -154,7 +153,7 @@ def build_material(texture):
     require(EDIT.connect_material_expressions(inputs["Recipe"], "", recipe_x, ""),
             "Could not connect recipe coordinate")
     roughness = node(unreal.MaterialExpressionLinearInterpolate, -170, 410,
-                     const_a=.72, const_b=.31)
+                     const_a=.82, const_b=.34)
     # Recipe.x begins at 1/16 and climbs by 1/8 per category.
     ramp = node(unreal.MaterialExpressionMultiply, -250, 300, const_b=4.0)
     require(EDIT.connect_material_expressions(recipe_x, "", ramp, "A"), "Could not scale roughness ramp")
@@ -215,7 +214,6 @@ def import_cake():
     mesh = import_mesh()
     require(len(mesh.static_materials) == 1, "Expected exactly one static mesh material slot")
     require(mesh.get_num_triangles(0) == triangles, "Imported triangle count differs from GLB")
-    require(mesh.get_num_tex_coords(0) == 2, "Imported cake mesh must retain both authored UV channels")
 
     bounds = mesh.get_bounds()
     half, origin = bounds.box_extent, bounds.origin

@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Math/RandomStream.h"
 #include "Engine/StaticMesh.h"
 
 namespace
@@ -90,6 +91,19 @@ void AXiaomaBoardActor::BuildBoard(const FXiaomaLevel& Level)
         UE_LOG(LogTemp, Error, TEXT("Could not load engine basic meshes/material"));
         return;
     }
+    UStaticMesh* CakeMesh = LoadObject<UStaticMesh>(nullptr,
+        TEXT("/Game/Board/SM_OverflowCakeTile.SM_OverflowCakeTile"));
+    UMaterialInterface* TileBase = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Board/M_OverflowCakeTile.M_OverflowCakeTile"));
+    if (!CakeMesh || !TileBase)
+    {
+        CakeMesh = nullptr;
+        TileBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Board/M_PipedCakeTile.M_PipedCakeTile"));
+        if (!TileBase)
+        {
+            TileBase = BaseMaterial;
+        }
+    }
     FallbackPonyMesh = Sphere;
     const auto LoadPonyPart = [](const FString& Name)
     {
@@ -121,6 +135,7 @@ void AXiaomaBoardActor::BuildBoard(const FXiaomaLevel& Level)
     MarkMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, this);
     MarkMaterial->SetVectorParameterValue(TEXT("Color"), FLinearColor(FColor(71, 65, 59)));
 
+    FRandomStream CakePatterns(2871);
     for (int32 Index = 0; Index < FXiaomaPuzzle::CellCount; ++Index)
     {
         const int32 Row = Index / FXiaomaPuzzle::Size;
@@ -144,9 +159,31 @@ void AXiaomaBoardActor::BuildBoard(const FXiaomaLevel& Level)
         AddInstanceComponent(Tile);
         Tiles.Add(Tile);
 
-        UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(BaseMaterial, this);
-        Material->SetVectorParameterValue(TEXT("Color"), XiaomaPalette::Regions[Level.Regions[Index]]);
-        Tile->SetMaterial(0, Material);
+        UStaticMeshComponent* TileVisual = Tile;
+        if (CakeMesh)
+        {
+            // The original tile keeps taking visibility traces and driving the tile animations.
+            Tile->SetVisibility(false);
+            TileVisual = NewObject<UStaticMeshComponent>(this);
+            TileVisual->SetupAttachment(Tile);
+            TileVisual->SetStaticMesh(CakeMesh);
+            TileVisual->SetCastShadow(false);
+            TileVisual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            TileVisual->SetCanEverAffectNavigation(false);
+            AddInstanceComponent(TileVisual);
+        }
+        UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(TileBase, this);
+        const int32 Region = Level.Regions[Index];
+        const FLinearColor RegionColor = XiaomaPalette::Regions[Region];
+        Material->SetVectorParameterValue(TEXT("Color"), RegionColor);
+        Material->SetVectorParameterValue(TEXT("FlavorColor"), RegionColor);
+        Material->SetScalarParameterValue(TEXT("CakeRegion"), Region);
+        Material->SetScalarParameterValue(TEXT("CakePattern"), CakePatterns.FRand());
+        TileVisual->SetMaterial(0, Material);
+        if (TileVisual != Tile)
+        {
+            TileVisual->RegisterComponent();
+        }
         TileMaterials.Add(Material);
 
         UStaticMeshComponent* Pony = NewObject<UStaticMeshComponent>(this);
@@ -430,6 +467,8 @@ void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uin
         if (!PreviousRegions.IsValidIndex(Index) || PreviousRegions[Index] != Colour)
         {
             SetPonyAppearance(Pony, Colour);
+            TileMaterials[Index]->SetVectorParameterValue(TEXT("FlavorColor"), XiaomaPalette::Regions[Colour]);
+            TileMaterials[Index]->SetScalarParameterValue(TEXT("CakeRegion"), Colour);
         }
         const bool bFallback = Pony->GetStaticMesh() == FallbackPonyMesh;
         PonyRestPositions[Index] = FVector(BasePos.X, BasePos.Y, bFallback ? 52.f : 10.f);

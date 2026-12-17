@@ -2,10 +2,12 @@
 
 #include "XiaomaBoardActor.h"
 #include "XiaomaHerdsman.h"
+#include "XiaomaPalette.h"
 #include "Algo/Count.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FXiaomaPonyFlightTest,
@@ -25,11 +27,78 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     AXiaomaBoardActor* Board = World->SpawnActor<AXiaomaBoardActor>();
     const FXiaomaLevel& Level = Levels[0];
     Board->BuildBoard(Level);
+    TInlineComponentArray<UStaticMeshComponent*> Meshes(Board);
+    TArray<UStaticMeshComponent*> CakeTiles;
+    CakeTiles.Init(nullptr, FXiaomaPuzzle::CellCount);
+    int32 CakeTileCount = 0;
+    for (UStaticMeshComponent* Mesh : Meshes)
+    {
+        auto* Material = Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0));
+        if (Material && Material->Parent && Material->Parent->GetFName() == TEXT("M_OverflowCakeTile"))
+        {
+            ++CakeTileCount;
+            TestTrue(TEXT("The visible piece uses the overflow mesh"), Mesh->IsVisible()
+                && Mesh->GetStaticMesh() && Mesh->GetStaticMesh()->GetFName() == TEXT("SM_OverflowCakeTile"));
+            TestEqual(TEXT("Cake decoration has no collision"), Mesh->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+            const UStaticMeshComponent* Tile = Cast<UStaticMeshComponent>(Mesh->GetAttachParent());
+            const int32 Index = Tile ? Board->FindCell(Tile) : INDEX_NONE;
+            if (TestTrue(TEXT("The original tile still identifies the cell"), CakeTiles.IsValidIndex(Index)))
+            {
+                TestTrue(TEXT("The original tile keeps its visibility trace"), !Tile->IsVisible()
+                    && Tile->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Block);
+                TestEqual(TEXT("The cake inherits the original tile size"), Mesh->GetComponentScale(),
+                    FVector(1.075f, 1.075f, 0.15f));
+                CakeTiles[Index] = Mesh;
+            }
+        }
+    }
+    TestEqual(TEXT("All cells receive exactly one overflow cake"), CakeTileCount, FXiaomaPuzzle::CellCount);
     TArray<uint8> Cells;
     Cells.Init(0, FXiaomaPuzzle::CellCount);
+    if (Levels.IsValidIndex(1))
+    {
+        const FXiaomaLevel& NextLevel = Levels[1];
+        Board->RefreshBoard(NextLevel, Cells);
+        for (int32 Index = 0; Index < CakeTiles.Num(); ++Index)
+        {
+            if (const auto* Piece = CakeTiles[Index])
+            {
+                auto* Material = CastChecked<UMaterialInstanceDynamic>(Piece->GetMaterial(0));
+                const int32 Region = NextLevel.Regions[Index];
+                TestTrue(TEXT("Cake colors follow the new region layout"),
+                    Material->K2_GetVectorParameterValue(TEXT("FlavorColor")).Equals(XiaomaPalette::Regions[Region]));
+                TestEqual(TEXT("Cake patterns follow the new region layout"),
+                    Material->K2_GetScalarParameterValue(TEXT("CakeRegion")), static_cast<float>(Region));
+            }
+        }
+    }
     Board->RefreshBoard(Level, Cells);
+    if (const auto* Piece = CakeTiles[0])
+    {
+        if (const UStaticMesh* Mesh = Piece->GetStaticMesh())
+        {
+            const FBox Bounds = Mesh->GetBoundingBox();
+            TestTrue(TEXT("Overflow icing stays within the original tile footprint"),
+                Bounds.Min.X >= -50.1 && Bounds.Min.Y >= -50.1
+                && Bounds.Max.X <= 50.1 && Bounds.Max.Y <= 50.1);
+            TestTrue(TEXT("The cake mesh retains its surface and recipe UVs"), Mesh->GetNumTexCoords(0) >= 2);
+        }
+        FHitResult TileHit;
+        const FVector Center = Piece->GetComponentLocation();
+        TestTrue(TEXT("Visibility traces through the icing still hit the original cell"),
+            World->LineTraceSingleByChannel(TileHit, Center + FVector(0.f, 0.f, 30.f),
+                Center - FVector(0.f, 0.f, 15.f), ECC_Visibility)
+            && Board->FindCell(TileHit.GetComponent()) == 0);
+        auto* Material = CastChecked<UMaterialInstanceDynamic>(Piece->GetMaterial(0));
+        const FLinearColor RestColor = Material->K2_GetVectorParameterValue(TEXT("Color"));
+        const double RestZ = Piece->GetComponentLocation().Z;
+        Board->SetHighlightedCell(0);
+        TestTrue(TEXT("Highlight brightens the visible cake"), Material->K2_GetVectorParameterValue(TEXT("Color"))
+            .Equals(FMath::Lerp(RestColor, FLinearColor::White, 0.28f)));
+        TestEqual(TEXT("The visible cake rises with the collision tile"), Piece->GetComponentLocation().Z, RestZ + 5.0, 0.01);
+        Board->SetHighlightedCell(INDEX_NONE);
+    }
 
-    TInlineComponentArray<UStaticMeshComponent*> Meshes(Board);
     const auto CountVisible = [&Meshes](const FString& Name) -> int32
     {
         return Algo::CountIf(Meshes, [&Name](const UStaticMeshComponent* Mesh)
@@ -186,6 +255,9 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     });
     if (TestNotNull(TEXT("Wand attached to the casting hand"), WandHandle))
     {
+        const USceneComponent* Wand = (*WandHandle)->GetAttachParent();
+        TestTrue(TEXT("Wand uses Spring's right hand bone"), Wand && Character
+            && Wand->GetAttachParent() == Character && Wand->GetAttachSocketName() == TEXT("hand_r"));
         TestFalse(TEXT("Wand hidden when idle"), (*WandHandle)->IsVisible());
         Herdsman->PlaySummonAnim();
         TestTrue(TEXT("Wand visible while casting"), (*WandHandle)->IsVisible());
