@@ -20,6 +20,20 @@ constexpr float CloudApproachDuration = 0.28f;
 constexpr float BoardingHopDuration = 0.42f;
 constexpr float BoardingDuration = CloudApproachDuration + BoardingHopDuration;
 constexpr float CloudDeckHeight = 15.f;
+// Main's standby platform spans X=-50 to 610, 17 cm above the meadow.
+constexpr float PastureFloorZ = -28.f;
+constexpr float MeadowFloorZ = -45.f;
+constexpr float PasturePlatformCenterX = 280.f;
+constexpr float PasturePlatformHalfWidth = 330.f;
+constexpr float PastureEdgeStepHalfWidth = 23.f;
+constexpr float WaterY = 756.f;
+constexpr float DrinkingY = WaterY + 37.f;
+constexpr float TroughRimBaseZ = -8.7f;
+constexpr float PastureRestSeconds = 1.6f;
+constexpr float PastureWalkSpeed = 46.f;
+constexpr float PastureStopSeconds = 2.6f;
+constexpr float PastureDrinkApproachSeconds = 0.85f;
+constexpr float PastureReturnHomeSeconds = 1.2f;
 constexpr float LandingDuration = 0.24f;
 constexpr float CloudReleaseDuration = 0.27f;
 const FRotator BoardPonyRotation(0.f, 135.f, 0.f);
@@ -38,6 +52,16 @@ const TCHAR* PonyAssetPaths[6] = {
     TEXT("/Game/Ponies/Pony_Yellow.Pony_Yellow"),
     TEXT("/Game/Ponies/Pony_Mint.Pony_Mint")
 };
+
+FVector GetMeadowGrazeSpot(int32 Colour)
+{
+    // Three lanes on each side keep the grazing spots between the platform and the side fences.
+    const bool bLeft = Colour < 3;
+    const int32 Lane = bLeft ? Colour : 5 - Colour;
+    const float Reach = Lane == 0 ? 68.f : 78.f;
+    return FVector(PasturePlatformCenterX + (bLeft ? -1.f : 1.f) * (PasturePlatformHalfWidth + Reach),
+        810.f + Lane * 28.f, MeadowFloorZ);
+}
 
 /**
  * 小马的显示与碰撞必须一起切换。
@@ -65,7 +89,9 @@ AXiaomaBoardActor::AXiaomaBoardActor()
 
 FVector AXiaomaBoardActor::GetStandbyLocation(int32 ColourIndex) const
 {
-    return FVector(30.f + ColourIndex * 100.f, 815.f, 10.f);
+    const bool bFallback = StandbyPonies.IsValidIndex(ColourIndex)
+        && StandbyPonies[ColourIndex]->GetStaticMesh() == FallbackPonyMesh;
+    return FVector(30.f + ColourIndex * 100.f, 815.f, PastureFloorZ + (bFallback ? 19.f : 0.f));
 }
 
 FVector AXiaomaBoardActor::GetCellWorldLocation(FIntPoint Cell) const
@@ -235,7 +261,6 @@ void AXiaomaBoardActor::BuildBoard(const FXiaomaLevel& Level)
         UStaticMesh* Character = LoadObject<UStaticMesh>(nullptr, PonyAssetPaths[Colour]);
         Standby->SetStaticMesh(Character ? Character : Sphere);
         Standby->SetupAttachment(SceneRoot);
-        Standby->SetRelativeLocation(GetStandbyLocation(Colour));
         Standby->SetRelativeScale3D(Character ? FVector(0.48f) : FVector(0.38f));
         Standby->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
         Standby->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -245,6 +270,9 @@ void AXiaomaBoardActor::BuildBoard(const FXiaomaLevel& Level)
         AddInstanceComponent(Standby);
         StandbyPonies.Add(Standby);
         SetPonyAppearance(Standby, Colour);
+        const FVector Home = GetStandbyLocation(Colour);
+        Standby->SetRelativeLocation(Home);
+        PasturePonies.Add({0.f, Home, StandbyPonyRotation});
 
         USceneComponent* Cloud = NewObject<USceneComponent>(this, *FString::Printf(TEXT("PonyCloud%d"), Colour));
         Cloud->SetupAttachment(SceneRoot);
@@ -274,6 +302,7 @@ void AXiaomaBoardActor::BuildBoard(const FXiaomaLevel& Level)
         Cloud->SetVisibility(false, true);
     }
 
+    BuildPastureProps(Cube, CloudBase);
     HopTime.Init(0.f, Tiles.Num());
     PonyRestPositions.SetNum(Tiles.Num());
     TileColours.SetNum(Tiles.Num());
@@ -360,25 +389,27 @@ void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uin
     {
         FPonyFlight& Flight = PonyFlights[Colour];
         UStaticMeshComponent* Carrier = StandbyPonies[Colour];
-        if (!bAnimate)
+        const bool bNewStandby = !PlacedByRegion[Colour] && !Flight.bStandbyVisible;
+        if (!bAnimate && (PreviousRegions != Level.Regions || Flight.Elapsed >= 0.f || bNewStandby))
         {
             Flight = FPonyFlight{};
             StandbyHopTime[Colour] = 0.f;
             StandbyRejectTime[Colour] = 0.f;
-            Carrier->SetRelativeLocation(GetStandbyLocation(Colour));
+            PasturePonies[Colour] = {0.f, GetStandbyLocation(Colour), StandbyPonyRotation};
+            Carrier->SetRelativeLocation(PasturePonies[Colour].GroundPosition);
             Carrier->SetRelativeRotation(StandbyPonyRotation);
             Carrier->SetRelativeScale3D(FVector(Carrier->GetStaticMesh() == FallbackPonyMesh ? 0.38f : 0.48f));
             SetPonyExpression(Carrier, NeutralFace, FRotator::ZeroRotator);
             Clouds[Colour]->SetVisibility(false, true);
         }
-        else if (Cells.IsValidIndex(AnimatedCell) && Level.Regions[AnimatedCell] == Colour)
+        else if (bAnimate && Cells.IsValidIndex(AnimatedCell) && Level.Regions[AnimatedCell] == Colour)
         {
             const bool bRecall = Cells[AnimatedCell] != 2;
             const bool bReverseFlight = Flight.Elapsed >= 0.f
                 && (bRecall ? Flight.TargetCell == AnimatedCell : Flight.TargetCell == INDEX_NONE);
             USceneComponent* Cloud = Clouds[Colour];
-            const float BoardingTime = Flight.Elapsed - CastDelay + Flight.BoardingElapsed;
-            const FVector Destination = bRecall ? GetStandbyLocation(Colour) : PonyRestPositions[AnimatedCell];
+            const float BoardingTime = FMath::Max(0.f, Flight.Elapsed - CastDelay) + Flight.BoardingElapsed;
+            const FVector Destination = bRecall ? PasturePonies[Colour].GroundPosition : PonyRestPositions[AnimatedCell];
             if (bReverseFlight && !Flight.bSkipBoarding && BoardingTime <= CloudApproachDuration
                 && Flight.Start.Equals(Destination))
             {
@@ -386,7 +417,7 @@ void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uin
                 Flight.Elapsed = -1.f;
                 Flight.CloudRemaining = Cloud->IsVisible() ? CloudReleaseDuration : 0.f;
                 Flight.CloudReleaseScale = Cloud->GetRelativeScale3D();
-                Carrier->SetRelativeRotation(bRecall ? StandbyPonyRotation : BoardPonyRotation);
+                Carrier->SetRelativeRotation(bRecall ? PasturePonies[Colour].Facing : BoardPonyRotation);
                 SetPonyExpression(Carrier, NeutralFace, FRotator::ZeroRotator);
                 Flight.bStandbyVisible = !PlacedByRegion[Colour];
                 continue;
@@ -418,8 +449,8 @@ void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uin
             if (!bReverseFlight)
             {
                 const bool bFallback = Carrier->GetStaticMesh() == FallbackPonyMesh;
-                Flight.Start = bRecall ? PonyRestPositions[AnimatedCell] : GetStandbyLocation(Colour);
-                Flight.StartYaw = bRecall ? BoardPonyRotation.Yaw : StandbyPonyRotation.Yaw;
+                Flight.Start = bRecall ? PonyRestPositions[AnimatedCell] : PasturePonies[Colour].GroundPosition;
+                Flight.StartYaw = bRecall ? BoardPonyRotation.Yaw : PasturePonies[Colour].Facing.Yaw;
                 Flight.StartScale = bRecall ? (bFallback ? 0.36f : 0.45f) : (bFallback ? 0.38f : 0.48f);
             }
             Flight.TargetCell = bRecall ? INDEX_NONE : AnimatedCell;
@@ -560,7 +591,7 @@ void AXiaomaBoardActor::PetPony(int32 ColourIndex)
         StandbyHopTime[ColourIndex] = HopDuration;
         SetActorTickEnabled(true);
         AXiaomaParticleBurst::SpawnHeartPetFX(GetWorld(),
-            GetActorLocation() + GetStandbyLocation(ColourIndex));
+            StandbyPonies[ColourIndex]->GetComponentLocation());
     }
     for (int32 Index = 0; Index < Ponies.Num(); ++Index)
     {
@@ -630,7 +661,7 @@ void AXiaomaBoardActor::FlashCell(int32 Index, bool bError)
 }
 
 void AXiaomaBoardActor::PosePonyHop(UStaticMeshComponent* Pony, const FVector& Rest, float Phase,
-    float Height, const FRotator& RestRotation)
+    float Height, const FRotator& RestRotation, bool bStandby)
 {
     // Main hop followed by a smaller rebound. Height stays at zero during compression and recovery.
     const bool bRebound = Phase >= 0.68f;
@@ -641,7 +672,6 @@ void AXiaomaBoardActor::PosePonyHop(UStaticMeshComponent* Pony, const FVector& R
         : T > 0.79f ? FMath::Sin(PI * (T - 0.79f) / 0.21f) : 0.f;
     const float Intensity = bRebound ? 0.36f : 1.f;
     const float Side = FMath::Sin(Air * PI) * (bRebound ? -4.f : 7.f);
-    const bool bStandby = RestRotation == StandbyPonyRotation;
     const bool bFallback = Pony->GetStaticMesh() == FallbackPonyMesh;
     const float Scale = bStandby ? (bFallback ? 0.38f : 0.48f) : (bFallback ? 0.36f : 0.45f);
     const float Shape = Intensity * (0.17f * Squash - 0.08f * Arc);
@@ -726,7 +756,8 @@ void AXiaomaBoardActor::UpdatePonyFlight(int32 Colour, float DeltaSeconds)
     const float Arc = 4.f * Ease * (1.f - Ease);
     const FVector Ground = FMath::Lerp(Flight.RideStart, Flight.End, Ease);
     const FVector CloudPos = Ground + FVector(0.f, 0.f, FMath::Min(110.f, Distance * 0.70f) * Arc);
-    const float DestinationYaw = Flight.TargetCell == INDEX_NONE ? StandbyPonyRotation.Yaw : BoardPonyRotation.Yaw;
+    const float DestinationYaw = Flight.TargetCell == INDEX_NONE
+        ? StandbyPonyRotation.Yaw : BoardPonyRotation.Yaw;
     const float TravelYaw = Heading.IsNearlyZero() ? DestinationYaw : Heading.Rotation().Yaw - 90.f;
     const float RideYaw = Flight.bSkipBoarding ? Flight.StartYaw : Flight.BoardingDirection.Rotation().Yaw - 90.f;
     const float Turn = FMath::SmoothStep(0.f, 0.32f, T);
@@ -768,6 +799,7 @@ void AXiaomaBoardActor::UpdatePonyFlight(int32 Colour, float DeltaSeconds)
     SetPonyVisible(Pony, bReturns && Flight.bStandbyVisible);
     if (bReturns)
     {
+        PasturePonies[Colour] = {0.f, Flight.End, StandbyPonyRotation, 0.55f};
         Pony->SetRelativeRotation(StandbyPonyRotation);
     }
     else
@@ -779,6 +811,154 @@ void AXiaomaBoardActor::UpdatePonyFlight(int32 Colour, float DeltaSeconds)
         AXiaomaParticleBurst::SpawnPonySummonFX(GetWorld(),
             GetActorLocation() + Flight.End, XiaomaPalette::Regions[Colour]);
     }
+}
+
+void AXiaomaBoardActor::BuildPastureProps(UStaticMesh* Cube, UMaterialInterface* BaseMaterial)
+{
+    auto MakeMaterial = [this, BaseMaterial](FColor Colour)
+    {
+        UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+        Material->SetVectorParameterValue(TEXT("Color"), FLinearColor(Colour));
+        return Material;
+    };
+    auto AddProp = [this](UStaticMesh* Mesh, FVector Base, FVector Size, UMaterialInterface* Material)
+    {
+        const FBoxSphereBounds Bounds = Mesh->GetBounds();
+        const FVector Scale = Size / (2.f * Bounds.BoxExtent.ComponentMax(FVector(0.1f)));
+        auto* Part = NewObject<UStaticMeshComponent>(this);
+        Part->SetStaticMesh(Mesh);
+        Part->SetupAttachment(SceneRoot);
+        Part->SetRelativeScale3D(Scale);
+        Part->SetRelativeLocation(Base - Bounds.Origin * Scale + FVector(0.f, 0.f, Size.Z * 0.5f));
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetMaterial(0, Material);
+        Part->RegisterComponent();
+        AddInstanceComponent(Part);
+    };
+    UStaticMesh* Grass = LoadObject<UStaticMesh>(nullptr,
+        TEXT("/Game/Quaternius/Nature/Grass_Common_Short.Grass_Common_Short"));
+    UMaterialInterface* Wood = MakeMaterial(FColor(135, 89, 54));
+    UMaterialInterface* Water = MakeMaterial(FColor(85, 172, 192));
+    for (int32 Pair = 0; Pair < 3; ++Pair)
+    {
+        const float X = 80.f + Pair * 200.f;
+        AddProp(Cube, FVector(X, WaterY, PastureFloorZ), FVector(156.f, 24.f, TroughRimBaseZ - PastureFloorZ), Wood);
+        AddProp(Cube, FVector(X, WaterY, TroughRimBaseZ), FVector(144.f, 21.6f, 2.f), Water);
+        for (const float Side : {-1.f, 1.f})
+        {
+            AddProp(Cube, FVector(X, WaterY + Side * 11.4f, TroughRimBaseZ), FVector(156.f, 1.2f, 2.9f), Wood);
+            AddProp(Cube, FVector(X + Side * 76.f, WaterY, TroughRimBaseZ), FVector(4.f, 21.6f, 2.9f), Wood);
+        }
+    }
+    if (Grass)
+    {
+        UMaterialInterface* Green = MakeMaterial(FColor(104, 153, 53));
+        for (int32 Colour = 0; Colour < StandbyPonies.Num(); ++Colour)
+        {
+            const FVector GrazeSpot = GetMeadowGrazeSpot(Colour);
+            AddProp(Grass, GrazeSpot + FVector(-8.f, 27.f, 0.f), FVector(18.f, 12.f, 11.f), Green);
+            AddProp(Grass, GrazeSpot + FVector(9.f, 30.f, 0.f), FVector(15.f, 11.f, 9.f), Green);
+        }
+    }
+}
+
+void AXiaomaBoardActor::UpdatePasturePony(int32 Colour, float DeltaSeconds)
+{
+    FPasturePony& PonyState = PasturePonies[Colour];
+    if (PonyState.LandingRest > 0.f)
+    {
+        if (PonyFlights[Colour].CloudRemaining <= 0.f)
+        {
+            PonyState.LandingRest = FMath::Max(0.f, PonyState.LandingRest - DeltaSeconds);
+        }
+        return;
+    }
+    UStaticMeshComponent* Pony = StandbyPonies[Colour];
+    const FVector Home = GetStandbyLocation(Colour);
+    FVector Graze = GetMeadowGrazeSpot(Colour);
+    Graze.Z += Home.Z - PastureFloorZ;
+    const float DrinkX = Home.X + (Colour % 2 == 0 ? 9.f : -9.f);
+    const FVector WaterApproach(DrinkX, DrinkingY + 23.f, Home.Z);
+    const FVector Drink(DrinkX, DrinkingY, Home.Z);
+    const float Rest = PastureRestSeconds + 0.47f * Colour;
+    const float ToGrass = FVector::Dist2D(Home, Graze) / PastureWalkSpeed;
+    const float ToTrough = FVector::Dist2D(Graze, WaterApproach) / PastureWalkSpeed;
+    const float Cycle = Rest + ToGrass + ToTrough + 2.f * PastureStopSeconds
+        + PastureDrinkApproachSeconds + PastureReturnHomeSeconds;
+    PonyState.Elapsed = FMath::Fmod(PonyState.Elapsed + DeltaSeconds, Cycle);
+    float Time = PonyState.Elapsed - Rest;
+    FVector Position = Home;
+    float Yaw = StandbyPonyRotation.Yaw;
+    float Activity = 0.f;
+    float Stride = 0.f;
+    bool bDrinking = false;
+    auto Walk = [&](const FVector& Start, const FVector& End, float Seconds, float StartYaw, float EndYaw)
+    {
+        const float Blend = FMath::SmoothStep(0.f, Seconds, Time);
+        Position = FMath::Lerp(Start, End, Blend);
+        // Carry the hooves over the lip in both directions, then settle on the local surface.
+        const float EdgeDistance = FMath::Abs(Position.X - PasturePlatformCenterX) - PasturePlatformHalfWidth;
+        const float Step = FMath::SmoothStep(-PastureEdgeStepHalfWidth, PastureEdgeStepHalfWidth, EdgeDistance);
+        Position.Z = Home.Z + (MeadowFloorZ - PastureFloorZ) * Step + 11.f * FMath::Sin(PI * Step);
+        const float Heading = (End - Start).Rotation().Yaw - 90.f;
+        const float TurnSeconds = FMath::Min(0.85f, 0.28f * Seconds);
+        const float TurnIn = FMath::SmoothStep(0.f, TurnSeconds, Time);
+        const float TurnOut = FMath::SmoothStep(Seconds - TurnSeconds, Seconds, Time);
+        Yaw = StartYaw + TurnIn * FMath::FindDeltaAngleDegrees(StartYaw, Heading)
+            + TurnOut * FMath::FindDeltaAngleDegrees(Heading, EndYaw);
+        const float Distance = FVector::Dist2D(Start, End) * Blend;
+        Stride = FMath::Sin(2.f * PI * Distance / 24.f) * FMath::Sin(PI * Time / Seconds);
+    };
+    auto LowerHead = [&](const FVector& Spot, float Facing)
+    {
+        Position = Spot;
+        Yaw = Facing;
+        Activity = FMath::SmoothStep(0.f, 0.35f, Time)
+            * (1.f - FMath::SmoothStep(PastureStopSeconds - 0.40f, PastureStopSeconds, Time));
+    };
+    if (Time < 0.f)
+    {
+        // Give arrivals enough time to settle before walking again.
+    }
+    else if (Time < ToGrass)
+    {
+        Walk(Home, Graze, ToGrass, StandbyPonyRotation.Yaw, 0.f);
+    }
+    else if ((Time -= ToGrass) < PastureStopSeconds)
+    {
+        LowerHead(Graze, 0.f);
+    }
+    else if ((Time -= PastureStopSeconds) < ToTrough)
+    {
+        Walk(Graze, WaterApproach, ToTrough, 0.f, 180.f);
+    }
+    else if ((Time -= ToTrough) < PastureDrinkApproachSeconds)
+    {
+        Walk(WaterApproach, Drink, PastureDrinkApproachSeconds, 180.f, 180.f);
+    }
+    else if ((Time -= PastureDrinkApproachSeconds) < PastureStopSeconds)
+    {
+        bDrinking = true;
+        LowerHead(Drink, 180.f);
+    }
+    else
+    {
+        Time -= PastureStopSeconds;
+        Walk(Drink, Home, PastureReturnHomeSeconds, 180.f, StandbyPonyRotation.Yaw);
+    }
+
+    const float Nibble = FMath::Sin(Time * (bDrinking ? 10.f : 7.f));
+    PonyState.GroundPosition = Position;
+    PonyState.Facing = FRotator(0.f, Yaw, 0.f);
+    // Compress the body vertically from the hoof plane so the feet stay planted.
+    // The neck supplies the downward rotation and each prop meets the lowered muzzle.
+    const float BaseScale = Pony->GetStaticMesh() == FallbackPonyMesh ? 0.38f : 0.48f;
+    const float Compression = Activity * (bDrinking ? 0.14f : 0.19f);
+    Pony->SetRelativeScale3D(FVector(1.f, 1.f, 1.f - Compression) * BaseScale);
+    Pony->SetRelativeLocation(Position + FVector(0.f, 0.f, 1.4f * FMath::Abs(Stride)));
+    Pony->SetRelativeRotation(FRotator(2.f * Stride, Yaw, 2.5f * Stride));
+    SetPonyExpression(Pony, NeutralFace,
+        FRotator(0.f, Activity * Nibble, Activity * ((bDrinking ? 60.f : 58.f) + 2.f * Nibble)));
 }
 
 void AXiaomaBoardActor::Tick(float DeltaSeconds)
@@ -795,7 +975,8 @@ void AXiaomaBoardActor::Tick(float DeltaSeconds)
         if (StandbyHopTime[Colour] > 0.f)
         {
             StandbyHopTime[Colour] = FMath::Max(0.f, StandbyHopTime[Colour] - DeltaSeconds);
-            PosePonyHop(Pony, GetStandbyLocation(Colour), 1.f - StandbyHopTime[Colour] / HopDuration, 34.f, StandbyPonyRotation);
+            PosePonyHop(Pony, PasturePonies[Colour].GroundPosition,
+                1.f - StandbyHopTime[Colour] / HopDuration, 34.f, PasturePonies[Colour].Facing, true);
         }
         else if (StandbyRejectTime[Colour] > 0.f)
         {
@@ -808,7 +989,7 @@ void AXiaomaBoardActor::Tick(float DeltaSeconds)
             }
             else
             {
-                Pony->SetRelativeRotation(StandbyPonyRotation + FRotator(0.f, Shake, 0.f));
+                Pony->SetRelativeRotation(PasturePonies[Colour].Facing + FRotator(0.f, Shake, 0.f));
             }
         }
     }
@@ -865,7 +1046,6 @@ void AXiaomaBoardActor::Tick(float DeltaSeconds)
     }
 
     // 待命区六色小马错开相位柔和呼吸起伏与轻微摇头
-    const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
     if (bIntroPlaying)
     {
         IntroElapsed += DeltaSeconds;
@@ -900,18 +1080,10 @@ void AXiaomaBoardActor::Tick(float DeltaSeconds)
     {
         for (int32 Colour = 0; Colour < StandbyPonies.Num(); ++Colour)
         {
-            if (StandbyPonies[Colour] && StandbyPonies[Colour]->IsVisible()
-                && PonyFlights[Colour].Elapsed < 0.f && StandbyHopTime[Colour] <= 0.f)
+            if (StandbyPonies[Colour]->IsVisible() && PonyFlights[Colour].Elapsed < 0.f
+                && StandbyHopTime[Colour] <= 0.f && StandbyRejectTime[Colour] <= 0.f)
             {
-                const float Bob = 2.0f * FMath::Sin(Now * 2.4f + Colour * 1.15f);
-                StandbyPonies[Colour]->SetRelativeLocation(GetStandbyLocation(Colour) + FVector(0.f, 0.f, Bob));
-                if (StandbyRejectTime[Colour] <= 0.f)
-                {
-                    const float HeadYaw = 4.5f * FMath::Sin(Now * 1.6f + Colour * 1.3f);
-                    UStaticMeshComponent* Pony = StandbyPonies[Colour];
-                    Pony->SetRelativeRotation(StandbyPonyRotation);
-                    SetPonyExpression(Pony, NeutralFace, FRotator(0.f, HeadYaw, 0.f));
-                }
+                UpdatePasturePony(Colour, DeltaSeconds);
             }
         }
     }
@@ -963,7 +1135,9 @@ void AXiaomaBoardActor::SkipIntroSequence()
     {
         if (StandbyPonies[c] && StandbyPonies[c]->IsVisible())
         {
-            StandbyPonies[c]->SetRelativeLocation(GetStandbyLocation(c));
+            PasturePonies[c] = {0.f, GetStandbyLocation(c), StandbyPonyRotation};
+            StandbyPonies[c]->SetRelativeLocation(PasturePonies[c].GroundPosition);
+            StandbyPonies[c]->SetRelativeRotation(PasturePonies[c].Facing);
         }
     }
 }

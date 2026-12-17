@@ -9,6 +9,7 @@ class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UPrimitiveComponent;
 class UStaticMesh;
+class UMaterialInterface;
 
 UCLASS()
 class XIAOMALOGIC_API AXiaomaBoardActor : public AActor
@@ -46,9 +47,20 @@ public:
 
 private:
     FVector GetStandbyLocation(int32 ColourIndex) const;
+    void UpdatePasturePony(int32 Colour, float DeltaSeconds);
+    void BuildPastureProps(UStaticMesh* Cube, UMaterialInterface* BaseMaterial);
+
+    struct FPasturePony
+    {
+        float Elapsed = 0.f;
+        FVector GroundPosition = FVector::ZeroVector;
+        FRotator Facing = FRotator::ZeroRotator;
+        float LandingRest = 0.f;
+    };
+    TArray<FPasturePony> PasturePonies;
     void SetPonyAppearance(UStaticMeshComponent* Pony, int32 Colour);
     void SetPonyExpression(UStaticMeshComponent* Pony, int32 Expression, FRotator HeadRotation);
-    void PosePonyHop(UStaticMeshComponent* Pony, const FVector& Rest, float Phase, float Height, const FRotator& RestRotation);
+    void PosePonyHop(UStaticMeshComponent* Pony, const FVector& Rest, float Phase, float Height, const FRotator& RestRotation, bool bStandby = false);
     void UpdatePonyFlight(int32 Colour, float DeltaSeconds);
 
     struct FPonyAppearance

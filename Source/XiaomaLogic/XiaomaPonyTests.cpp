@@ -180,6 +180,13 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
         Carrier->GetRelativeLocation().Equals(MidHop) && Cloud->GetRelativeLocation().Equals(DockedCloud));
     Cells[Cell] = 2;
     Board->RefreshBoard(Level, Cells, true, Cell);
+    Cells[Cell] = 0;
+    Board->RefreshBoard(Level, Cells, true, Cell);
+    Board->Tick(AXiaomaHerdsman::SummonWindupSeconds * 0.5f);
+    TestTrue(TEXT("Repeated reversals during the windup do not rewind the boarding hop"),
+        Carrier->GetRelativeLocation().Equals(MidHop) && Cloud->GetRelativeLocation().Equals(DockedCloud));
+    Cells[Cell] = 2;
+    Board->RefreshBoard(Level, Cells, true, Cell);
     Board->Tick(AXiaomaHerdsman::SummonWindupSeconds + 0.40f);
     TestTrue(TEXT("Pony rides above the cloud"), FVector::Dist2D(Carrier->GetRelativeLocation(), Cloud->GetRelativeLocation()) < 0.1f);
     const FVector EarlierCloud = Cloud->GetRelativeLocation();
@@ -239,6 +246,112 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     Board->RefreshBoard(Level, Cells);
     TestEqual(TEXT("Restoring a board cancels the active flight"), CountClickablePonies(), 6);
     TestEqual(TEXT("Restoring resets faces"), CountVisible(TEXT("Pony_Face_Neutral")), 6);
+
+    Cells[Cell] = 0;
+    Board->RefreshBoard(Level, Cells);
+    TArray<const UStaticMeshComponent*> WaitingPonies;
+    WaitingPonies.Init(nullptr, 6);
+    for (const UStaticMeshComponent* Mesh : Meshes)
+    {
+        const int32 WaitingColour = Board->FindPonyColour(Mesh);
+        if (WaitingPonies.IsValidIndex(WaitingColour))
+        {
+            WaitingPonies[WaitingColour] = Mesh;
+        }
+    }
+    if (!TestFalse(TEXT("All six pasture ponies can be tracked"), WaitingPonies.Contains(nullptr)))
+    {
+        World->DestroyWorld(false);
+        return false;
+    }
+    FVector GrazingPositions[6] = {};
+    bool bSawDrinking[6] = {};
+    bool bStayedClearOfTroughs = true;
+    bool bFollowedTerrain = true;
+    float LargestPastureStep = 0.f;
+    for (int32 Frame = 0; Frame < 700; ++Frame)
+    {
+        FVector PreviousPositions[6];
+        for (int32 Index = 0; Index < WaitingPonies.Num(); ++Index)
+        {
+            PreviousPositions[Index] = WaitingPonies[Index]->GetRelativeLocation();
+        }
+        Board->Tick(0.05f);
+        for (int32 Index = 0; Index < WaitingPonies.Num(); ++Index)
+        {
+            const UStaticMeshComponent* Pony = WaitingPonies[Index];
+            const FVector Position = Pony->GetRelativeLocation();
+            const FVector PoseScale = Pony->GetRelativeScale3D();
+            const bool bCrouching = PoseScale.Z < PoseScale.X * 0.90;
+            const bool bOnGrass = Index < 3 ? Position.X < -95.f : Position.X > 655.f;
+            LargestPastureStep = FMath::Max(LargestPastureStep,
+                static_cast<float>(FVector::Dist(Position, PreviousPositions[Index])));
+            bStayedClearOfTroughs &= Position.Y >= 792.f && Position.Y <= 868.f;
+            if (Position.X < -74.f || Position.X > 634.f)
+            {
+                bFollowedTerrain &= Position.Z >= -45.01f && Position.Z <= -43.5f;
+            }
+            else if (Position.X > -26.f && Position.X < 586.f)
+            {
+                bFollowedTerrain &= Position.Z >= -28.01f && Position.Z <= -26.5f;
+            }
+            if (bOnGrass && bCrouching && FMath::IsNearlyEqual(Position.Z, -45.0, 0.01))
+            {
+                GrazingPositions[Index] = Position;
+            }
+            bSawDrinking[Index] |= Position.Y < 796.f && bCrouching
+                && FMath::IsNearlyEqual(Position.Z, -28.0, 0.01)
+                && FMath::Abs(FMath::FindDeltaAngleDegrees(Pony->GetRelativeRotation().Yaw, 180.f)) < 2.f;
+        }
+    }
+    for (int32 Index = 0; Index < WaitingPonies.Num(); ++Index)
+    {
+        TestFalse(FString::Printf(TEXT("Pony %d grazes beyond the platform edge"), Index), GrazingPositions[Index].IsZero());
+        TestTrue(FString::Printf(TEXT("Pony %d returns to drink facing the trough"), Index), bSawDrinking[Index]);
+        AddInfo(FString::Printf(TEXT("Pony %d grazing at %s"), Index, *GrazingPositions[Index].ToString()));
+    }
+    TestTrue(TEXT("Ponies settle at the height of the meadow and the platform"), bFollowedTerrain);
+    TestTrue(FString::Printf(TEXT("The largest walking step is under 6 cm per sample (measured %.2f cm)"),
+        LargestPastureStep), LargestPastureStep < 6.f);
+    TestTrue(TEXT("Waiting ponies stay behind the troughs throughout the circuit"), bStayedClearOfTroughs);
+
+    const auto IsOnGrass = [Carrier, Colour]()
+    {
+        const FVector Position = Carrier->GetRelativeLocation();
+        return (Colour < 3 ? Position.X < -95.f : Position.X > 655.f)
+            && FMath::IsNearlyEqual(Position.Z, -45.0, 0.01);
+    };
+    for (int32 Frame = 0; Frame < 700 && !IsOnGrass(); ++Frame)
+    {
+        Board->Tick(0.05f);
+    }
+    const FVector AwayFromHome = Carrier->GetRelativeLocation();
+    TestTrue(TEXT("Pony can be interacted with on the meadow"), IsOnGrass());
+    Board->RefreshBoard(Level, Cells);
+    TestTrue(TEXT("A silent board refresh preserves the pasture position"),
+        Carrier->GetRelativeLocation().Equals(AwayFromHome));
+    Board->PetPony(Colour);
+    Board->Tick(0.23f);
+    TestTrue(TEXT("Petting jumps at the pony's pasture position"),
+        FVector::Dist2D(Carrier->GetRelativeLocation(), AwayFromHome) < 12.f
+        && Carrier->GetRelativeLocation().Z > AwayFromHome.Z);
+    Cells[Cell] = 2;
+    Board->RefreshBoard(Level, Cells, true, Cell);
+    TestTrue(TEXT("Summon starts from the pasture position"),
+        FVector::Dist2D(Carrier->GetRelativeLocation(), AwayFromHome) < 2.f);
+    Cells[Cell] = 0;
+    Board->RefreshBoard(Level, Cells, true, Cell);
+    TestTrue(TEXT("Canceling the summon returns the clickable pony to its pasture position"),
+        FVector::Dist2D(Carrier->GetRelativeLocation(), AwayFromHome) < 2.f && CountClickablePonies() == 6);
+    Cells[Cell] = 2;
+    Board->RefreshBoard(Level, Cells, true, Cell);
+    Board->Tick(2.2f);
+    Cells[Cell] = 0;
+    Board->RefreshBoard(Level, Cells, true, Cell);
+    Board->Tick(2.2f);
+    TestTrue(TEXT("A pony summoned from grass can be recalled to the platform"), IsAtStandby());
+    Board->Tick(1.f);
+    TestTrue(TEXT("After recall the pony rests at home before leaving again"), IsAtStandby());
 
     AXiaomaHerdsman* Herdsman = World->SpawnActor<AXiaomaHerdsman>();
     Herdsman->TeleportToCell(FIntPoint(2, 2));
