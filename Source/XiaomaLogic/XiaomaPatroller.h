@@ -7,7 +7,6 @@
 class AXiaomaBoardActor;
 class AXiaomaHerdsman;
 class AXiaomaPatroller;
-class UAnimSequence;
 
 DECLARE_DELEGATE_OneParam(FXiaomaPatrollerHitDelegate, AXiaomaPatroller* /*Patroller*/);
 
@@ -42,17 +41,9 @@ public:
     virtual void LoadState(const TArray<uint8>& In) override;
 
 private:
-    enum class EPatrolAnimState : uint8
-    {
-        None,
-        Idle,
-        Move,
-        Attack
-    };
-
     void BuildVisuals();
     void UpdateTransform();
-    void UpdateAnimationState();
+    void UpdateVisualPose(float DeltaSeconds);
     void Advance(float DeltaSeconds);
     /** 按当前 X 标记重算可走区间；区间太窄就直接停住 */
     void RecomputeBounds();
@@ -80,7 +71,7 @@ private:
     bool bPatrolEnabled = true;
     /** 可走区间窄到没法正常巡逻，原地停住；X 标记一变就解除 */
     bool bStalled = false;
-    EPatrolAnimState AnimState = EPatrolAnimState::None;
+    float StepPhase = 0.f;
 
     FXiaomaPatrollerHitDelegate OnHitHerdsman;
 
@@ -88,35 +79,8 @@ private:
     TObjectPtr<USceneComponent> SceneRoot;
 
     UPROPERTY()
-    TObjectPtr<UStaticMeshComponent> BodyMesh;
+    TObjectPtr<USceneComponent> FaceRoot;
 
     UPROPERTY()
-    TObjectPtr<UStaticMeshComponent> HatMesh;
-
-    UPROPERTY()
-    TObjectPtr<UStaticMeshComponent> EarLeftMesh;
-
-    UPROPERTY()
-    TObjectPtr<UStaticMeshComponent> EarRightMesh;
-
-    UPROPERTY()
-    TObjectPtr<UStaticMeshComponent> EyeLeftMesh;
-
-    UPROPERTY()
-    TObjectPtr<UStaticMeshComponent> EyeRightMesh;
-
-    UPROPERTY()
-    TObjectPtr<USkeletalMeshComponent> ImpMesh;
-
-    UPROPERTY()
-    TObjectPtr<UAnimSequence> MoveAnim;
-
-    UPROPERTY()
-    TObjectPtr<UAnimSequence> IdleAnim;
-
-    UPROPERTY()
-    TObjectPtr<UAnimSequence> AttackAnim;
-
-    UPROPERTY()
-    TObjectPtr<UMaterialInstanceDynamic> BodyMaterial;
+    TObjectPtr<UStaticMeshComponent> Feet[2];
 };

@@ -2,15 +2,19 @@
 #include "XiaomaMaterials.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RandomStream.h"
 
 AXiaomaMeadowDresser::AXiaomaMeadowDresser()
 {
     PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.TickInterval = 1.f / 30.f;
     USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
     RootComponent = Root;
 }
@@ -23,20 +27,26 @@ void AXiaomaMeadowDresser::BeginPlay()
 
 void AXiaomaMeadowDresser::PopulateMeadow()
 {
-    auto CreateISMC = [this](const TCHAR* MeshPath, bool bCastShadow) -> UInstancedStaticMeshComponent*
+    TArray<UHierarchicalInstancedStaticMeshComponent*> StaticGroups;
+    auto CreateISMC = [this, &StaticGroups](const TCHAR* MeshPath, bool bCastShadow) -> UInstancedStaticMeshComponent*
     {
         UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, MeshPath);
         if (!Mesh)
         {
             return nullptr;
         }
-        UInstancedStaticMeshComponent* ISMC = NewObject<UInstancedStaticMeshComponent>(this);
+        UHierarchicalInstancedStaticMeshComponent* ISMC = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+        ISMC->bAutoRebuildTreeOnInstanceChanges = false;
         ISMC->SetStaticMesh(Mesh);
         ISMC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        ISMC->SetCanEverAffectNavigation(false);
         ISMC->SetCastShadow(bCastShadow);
+        // Thin grass and flowers provide little occlusion for their depth-pass cost.
+        ISMC->bUseAsOccluder = bCastShadow;
         ISMC->SetupAttachment(RootComponent);
         ISMC->RegisterComponent();
         AddInstanceComponent(ISMC);
+        StaticGroups.Add(ISMC);
         return ISMC;
     };
 
@@ -331,31 +341,83 @@ void AXiaomaMeadowDresser::PopulateMeadow()
         }
     }
 
-    auto RegisterWind = [this](UInstancedStaticMeshComponent* Comp, float AmpDeg)
+    // Fill the ground visible between the rear trees in the overview.
+    FRandomStream BackdropRng(20261216);
+    int32 BackdropPlants = 0;
+    for (int32 Row = 0; Row < 4; ++Row)
     {
-        if (!Comp || Comp->GetInstanceCount() == 0)
+        for (int32 Cluster = 0; Cluster < 25; ++Cluster)
         {
-            return;
+            const float X = -1430.f + Cluster * 146.f + (Row % 2) * 66.f;
+            const float Y = 1460.f + Row * 265.f;
+            UInstancedStaticMeshComponent* Plants[] = {
+                QGrassShort, QFern, Cluster % 3 == 0 ? QBushFlw : QBush,
+                (Cluster + Row) % 2 == 0 ? FlowerA : FlowerB
+            };
+            for (UInstancedStaticMeshComponent* Plant : Plants)
+            {
+                const float PlantX = X + BackdropRng.FRandRange(-75.f, 75.f);
+                const float PlantY = Y + BackdropRng.FRandRange(-95.f, 95.f);
+                if (Plant && !IsExcluded(PlantX, PlantY))
+                {
+                    const float Scale = BackdropRng.FRandRange(0.85f, 1.15f);
+                    Plant->AddInstance(FTransform(FRotator(0.f, BackdropRng.FRandRange(0.f, 360.f), 0.f),
+                        FVector(PlantX, PlantY, GroundZ), FVector(Scale)));
+                    ++BackdropPlants;
+                }
+            }
         }
-        FWindGroup Group;
-        Group.ISMC = Comp;
-        Group.AmplitudeDeg = AmpDeg;
-        const int32 Count = Comp->GetInstanceCount();
-        Group.BaseTransforms.SetNum(Count);
-        for (int32 i = 0; i < Count; ++i)
-        {
-            Comp->GetInstanceTransform(i, Group.BaseTransforms[i], false);
-        }
-        WindGroups.Add(MoveTemp(Group));
-    };
+    }
 
-    RegisterWind(PHGrass, 4.0f);
-    RegisterWind(QGrassShort, 3.8f);
-    RegisterWind(QGrassWispy, 4.2f);
-    RegisterWind(QFern, 3.0f);
-    RegisterWind(Clover, 3.0f);
-    RegisterWind(FlowerA, 3.5f);
-    RegisterWind(FlowerB, 3.5f);
+    struct FWagonBounds
+    {
+        FBox LocalBox;
+        FMatrix WorldToLocal;
+    };
+    TArray<FWagonBounds> WagonBounds;
+    for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+    {
+        const UStaticMeshComponent* Component = It->GetStaticMeshComponent();
+        const UStaticMesh* Mesh = Component ? Component->GetStaticMesh() : nullptr;
+        if (Mesh && Mesh->GetFName() == TEXT("Prop_Wagon"))
+        {
+            WagonBounds.Add({Mesh->GetBoundingBox(), Component->GetComponentTransform().ToInverseMatrixWithScale()});
+        }
+    }
+    int32 WagonPlantsRemoved = 0;
+    for (UHierarchicalInstancedStaticMeshComponent* Group : StaticGroups)
+    {
+        if (Group != PathRound && Group != PathSquare && Group != QTree1 && Group != QTree2 && Group != QTree3)
+        {
+            TArray<int32> Intersections;
+            const FBox PlantBounds = Group->GetStaticMesh()->GetBoundingBox();
+            for (int32 Index = Group->GetInstanceCount() - 1; Index >= 0; --Index)
+            {
+                FTransform WorldTransform;
+                if (Group->GetInstanceTransform(Index, WorldTransform, true)
+                    && WagonBounds.ContainsByPredicate([&](const FWagonBounds& Wagon)
+                    {
+                        const FMatrix PlantToWagon = WorldTransform.ToMatrixWithScale() * Wagon.WorldToLocal;
+                        return Wagon.LocalBox.Intersect(PlantBounds.TransformBy(PlantToWagon));
+                    }))
+                {
+                    Intersections.Add(Index);
+                }
+            }
+            if (!Intersections.IsEmpty())
+            {
+                Group->RemoveInstances(Intersections, true);
+                WagonPlantsRemoved += Intersections.Num();
+            }
+        }
+        Group->bAutoRebuildTreeOnInstanceChanges = true;
+        Group->BuildTreeIfOutdated(false, true);
+    }
+    UE_LOG(LogTemp, Display, TEXT("MEADOW_WAGON_CLEARANCE wagons=%d removed_plants=%d"),
+        WagonBounds.Num(), WagonPlantsRemoved);
+
+    UE_LOG(LogTemp, Display, TEXT("MEADOW_DENSITY yard=%d outer=%d backdrop=%d"),
+        YardGrassSpawned, OuterGrassSpawned, BackdropPlants);
 
     // =========================================================================
     // 环境氛围动效：48 颗飘浮暖金花粉光点 + 3 只外围盘旋小蝴蝶
@@ -497,7 +559,6 @@ void AXiaomaMeadowDresser::PopulateMeadow()
             FallingPetals.Add(P);
             PetalISMC->AddInstance(FTransform(FRotator::ZeroRotator, P.SpawnOrigin, FVector(P.BaseScale)));
         }
-        ActivePetalCount = TotalPetals;
     }
 }
 
@@ -520,18 +581,12 @@ void AXiaomaMeadowDresser::SetUseAutumnLeaves(bool bAutumn)
 void AXiaomaMeadowDresser::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    WindAccum += DeltaSeconds;
-    if (WindAccum < 0.033f) // ~30Hz 环境光点与蝴蝶动效（植被风动已迁至 GPU WPO）
-    {
-        return;
-    }
-    WindAccum = 0.f;
     const float Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 
     // 花粉光点缓慢漂浮
-    if (PollenISMC && PollenBases.Num() > 0)
+    if (PollenISMC && PollenISMC->IsVisible() && PollenBases.Num() > 0)
     {
-        TArray<FTransform> PUpdated;
+        TArray<FTransform, TInlineAllocator<48>> PUpdated;
         PUpdated.SetNumUninitialized(PollenBases.Num());
         for (int32 i = 0; i < PollenBases.Num(); ++i)
         {
@@ -540,7 +595,7 @@ void AXiaomaMeadowDresser::Tick(float DeltaSeconds)
             const FVector Pos = Base + FVector(FMath::Sin(Ph) * 18.f, FMath::Cos(Ph * 0.8f) * 18.f, FMath::Sin(Ph * 1.3f) * 14.f);
             PUpdated[i] = FTransform(FRotator::ZeroRotator, Pos, PollenBases[i].GetScale3D());
         }
-        PollenISMC->BatchUpdateInstancesTransforms(0, PUpdated, false, true, false);
+        PollenISMC->BatchUpdateInstancesTransforms(0, MakeArrayView(PUpdated), false, false, false);
     }
 
     // 蝴蝶沿椭圆/8字轨迹飞舞与自然舒展扇翅（带蝶身触角 + 镜像双翅）
@@ -576,15 +631,10 @@ void AXiaomaMeadowDresser::Tick(float DeltaSeconds)
     // 轻量级春日花瓣 / 秋日落叶飘落（斜向微风 + 螺旋摆动 + 落地渐隐）
     if (PetalISMC && FallingPetals.Num() > 0)
     {
-        TArray<FTransform> Updated;
+        TArray<FTransform, TInlineAllocator<40>> Updated;
         Updated.SetNumUninitialized(FallingPetals.Num());
         for (int32 i = 0; i < FallingPetals.Num(); ++i)
         {
-            if (i >= ActivePetalCount)
-            {
-                Updated[i] = FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -500.f), FVector::ZeroVector);
-                continue;
-            }
             const FFallingPetal& P = FallingPetals[i];
             const float CycleDur = FMath::Max(1.f, P.CycleHeight / P.FallSpeed);
             const float LocalT = FMath::Fmod(Time + P.Phase * 2.5f, CycleDur);
@@ -609,33 +659,6 @@ void AXiaomaMeadowDresser::Tick(float DeltaSeconds)
             }
             Updated[i] = FTransform(Rot, FVector(X, Y, Z), FVector(P.BaseScale * Fade));
         }
-        PetalISMC->BatchUpdateInstancesTransforms(0, Updated, false, true, false);
+        PetalISMC->BatchUpdateInstancesTransforms(0, MakeArrayView(Updated), false, false, false);
     }
-}
-
-void AXiaomaMeadowDresser::ApplyQualityPreset(int32 Preset)
-{
-    const int32 Clamped = FMath::Clamp(Preset, 0, 2);
-    const bool bLow = (Clamped == 0);
-    const bool bHigh = (Clamped == 2);
-
-    for (int32 i = 0; i < WindGroups.Num(); ++i)
-    {
-        UInstancedStaticMeshComponent* Comp = WindGroups[i].ISMC;
-        if (!Comp)
-        {
-            continue;
-        }
-        const bool bOptionalLayer = (i == 2 || i == 4);
-        Comp->SetVisibility(!(bLow && bOptionalLayer), false);
-        Comp->SetCullDistances(0, bLow ? 1600 : (bHigh ? 0 : 2800));
-        Comp->SetCastShadow(false);
-    }
-    if (PollenISMC)
-    {
-        PollenISMC->SetVisibility(!bLow, false);
-    }
-    // 三档画质联动花瓣数量：低画质 15 片，中/高画质完整 40 片
-    ActivePetalCount = bLow ? 15 : FMath::Min(40, FallingPetals.Num());
-    SetActorTickEnabled(true);
 }

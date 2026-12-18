@@ -60,7 +60,13 @@ const TCHAR* PonyAssetPaths[6] = {
     TEXT("/Game/Ponies/Pony_Mint.Pony_Mint")
 };
 
-FVector GetMeadowGrazeSpot(int32 Colour)
+bool UsesSideMeadow(int32 Colour)
+{
+    // The two outer ponies use the narrow side paths, one pony per path.
+    return Colour == 0 || Colour == 5;
+}
+
+FVector GetPastureExit(int32 Colour)
 {
     // Three lanes on each side keep the grazing spots between the platform and the side fences.
     const bool bLeft = Colour < 3;
@@ -68,6 +74,17 @@ FVector GetMeadowGrazeSpot(int32 Colour)
     const float Reach = Lane == 0 ? 68.f : 78.f;
     return FVector(PasturePlatformCenterX + (bLeft ? -1.f : 1.f) * (PasturePlatformHalfWidth + Reach),
         810.f + Lane * 28.f, MeadowFloorZ);
+}
+
+FVector GetMeadowGrazeSpot(int32 Colour)
+{
+    if (UsesSideMeadow(Colour))
+    {
+        // The board plinth ends at X=-90 and X=650. Leave room for the
+        // muzzle, tail and hooves even when the pony turns across its path.
+        return FVector(Colour == 0 ? -170.f : 730.f, 180.f, MeadowFloorZ);
+    }
+    return GetPastureExit(Colour);
 }
 
 /**
@@ -107,6 +124,26 @@ FVector AXiaomaBoardActor::GetCellWorldLocation(FIntPoint Cell) const
     const int32 Column = FMath::Clamp(Cell.Y, 0, FXiaomaPuzzle::Size - 1);
     return GetActorLocation() + FVector((FXiaomaPuzzle::Size - 1 - Column) * 112.f,
         (FXiaomaPuzzle::Size - 1 - Row) * 112.f, 0.f);
+}
+
+bool AXiaomaBoardActor::TryGetSettledCellSurfaceZ(int32 Index, float& SurfaceZ) const
+{
+    if (!Tiles.IsValidIndex(Index))
+    {
+        return false;
+    }
+    const UStaticMeshComponent* Tile = Tiles[Index];
+    // The intro and bounce translate the tile without changing its settled support height.
+    const float SettledOffset = GetSettledTileZ(Index) - Tile->GetRelativeLocation().Z;
+    SurfaceZ = Tile->Bounds.Origin.Z + Tile->Bounds.BoxExtent.Z
+        + GetActorTransform().TransformVector(FVector(0.f, 0.f, SettledOffset)).Z;
+    return true;
+}
+
+float AXiaomaBoardActor::GetSettledTileZ(int32 Index) const
+{
+    const float RestZ = TileBaseZ.IsValidIndex(Index) ? TileBaseZ[Index] : 0.f;
+    return RestZ + (Index == HighlightedCell ? 5.f : 0.f);
 }
 
 void AXiaomaBoardActor::BuildBoard(const FXiaomaLevel& Level)
@@ -613,8 +650,7 @@ void AXiaomaBoardActor::RefreshBoard(const FXiaomaLevel& Level, const TArray<uin
         TileMaterials[Index]->SetVectorParameterValue(TEXT("Color"), TileColor);
 
         const FVector BasePos = Tiles[Index]->GetRelativeLocation();
-        const float RestZ = TileBaseZ.IsValidIndex(Index) ? TileBaseZ[Index] : 0.f;
-        Tiles[Index]->SetRelativeLocation(FVector(BasePos.X, BasePos.Y, RestZ + (Index == HighlightedCell ? 5.f : 0.f)));
+        Tiles[Index]->SetRelativeLocation(FVector(BasePos.X, BasePos.Y, GetSettledTileZ(Index)));
 
         UStaticMeshComponent* Pony = Ponies[Index];
         if (!PreviousRegions.IsValidIndex(Index) || PreviousRegions[Index] != Colour)
@@ -675,8 +711,7 @@ void AXiaomaBoardActor::SetHighlightedCell(int32 Index)
     {
         if (!Tiles.IsValidIndex(Idx)) return;
         const FVector BasePos = Tiles[Idx]->GetRelativeLocation();
-        const float RestZ = TileBaseZ.IsValidIndex(Idx) ? TileBaseZ[Idx] : 0.f;
-        Tiles[Idx]->SetRelativeLocation(FVector(BasePos.X, BasePos.Y, RestZ + (Idx == HighlightedCell ? 5.f : 0.f)));
+        Tiles[Idx]->SetRelativeLocation(FVector(BasePos.X, BasePos.Y, GetSettledTileZ(Idx)));
         if (TileMaterials.IsValidIndex(Idx) && TileColours.IsValidIndex(Idx))
         {
             FLinearColor BaseCol = TileColours[Idx];
@@ -1016,13 +1051,16 @@ void AXiaomaBoardActor::UpdatePasturePony(int32 Colour, float DeltaSeconds)
     const FVector Home = GetStandbyLocation(Colour);
     FVector Graze = GetMeadowGrazeSpot(Colour);
     Graze.Z += Home.Z - PastureFloorZ;
+    const bool bSideMeadow = UsesSideMeadow(Colour);
+    const FVector MeadowEntrance(Graze.X, bSideMeadow ? 786.f : Graze.Y, Graze.Z);
     const float DrinkX = Home.X + (Colour % 2 == 0 ? 9.f : -9.f);
     const FVector WaterApproach(DrinkX, DrinkingY + 23.f, Home.Z);
     const FVector Drink(DrinkX, DrinkingY, Home.Z);
     const float Rest = PastureRestSeconds + 0.47f * Colour;
-    const float ToGrass = FVector::Dist2D(Home, Graze) / PastureWalkSpeed;
-    const float ToTrough = FVector::Dist2D(Graze, WaterApproach) / PastureWalkSpeed;
-    const float Cycle = Rest + ToGrass + ToTrough + 2.f * PastureStopSeconds
+    const float ToEntrance = FVector::Dist2D(Home, MeadowEntrance) / PastureWalkSpeed;
+    const float AlongSide = FVector::Dist2D(MeadowEntrance, Graze) / PastureWalkSpeed;
+    const float ToTrough = FVector::Dist2D(MeadowEntrance, WaterApproach) / PastureWalkSpeed;
+    const float Cycle = Rest + ToEntrance + 2.f * AlongSide + ToTrough + 2.f * PastureStopSeconds
         + PastureDrinkApproachSeconds + PastureReturnHomeSeconds;
     PonyState.Elapsed = FMath::Fmod(PonyState.Elapsed + DeltaSeconds, Cycle);
     float Time = PonyState.Elapsed - Rest;
@@ -1112,17 +1150,25 @@ void AXiaomaBoardActor::UpdatePasturePony(int32 Colour, float DeltaSeconds)
     {
         // Give arrivals enough time to settle before walking again.
     }
-    else if (Time < ToGrass)
+    else if (Time < ToEntrance)
     {
-        Walk(Home, Graze, ToGrass, StandbyPonyRotation.Yaw, 0.f);
+        Walk(Home, MeadowEntrance, ToEntrance, StandbyPonyRotation.Yaw, bSideMeadow ? 180.f : 0.f);
     }
-    else if ((Time -= ToGrass) < PastureStopSeconds)
+    else if ((Time -= ToEntrance) < AlongSide)
+    {
+        Walk(MeadowEntrance, Graze, AlongSide, 180.f, 0.f);
+    }
+    else if ((Time -= AlongSide) < PastureStopSeconds)
     {
         LowerHead(Graze, 0.f);
     }
-    else if ((Time -= PastureStopSeconds) < ToTrough)
+    else if ((Time -= PastureStopSeconds) < AlongSide)
     {
-        Walk(Graze, WaterApproach, ToTrough, 0.f, 180.f);
+        Walk(Graze, MeadowEntrance, AlongSide, 0.f, 0.f);
+    }
+    else if ((Time -= AlongSide) < ToTrough)
+    {
+        Walk(MeadowEntrance, WaterApproach, ToTrough, 0.f, 180.f);
     }
     else if ((Time -= ToTrough) < PastureDrinkApproachSeconds)
     {
@@ -1231,9 +1277,8 @@ void AXiaomaBoardActor::Tick(float DeltaSeconds)
             TileBounceTime[Idx] = FMath::Max(0.f, TileBounceTime[Idx] - DeltaSeconds);
             const float Phase = 1.f - TileBounceTime[Idx] / TileBounceDuration;
             const float Dip = -4.5f * FMath::Sin(PI * Phase);
-            const float RestZ = TileBaseZ.IsValidIndex(Idx) ? TileBaseZ[Idx] : 0.f;
             const FVector Cur = Tiles[Idx]->GetRelativeLocation();
-            Tiles[Idx]->SetRelativeLocation(FVector(Cur.X, Cur.Y, RestZ + (Idx == HighlightedCell ? 5.f : 0.f) + Dip));
+            Tiles[Idx]->SetRelativeLocation(FVector(Cur.X, Cur.Y, GetSettledTileZ(Idx) + Dip));
         }
         if (MarkPopTime.IsValidIndex(Idx) && MarkPopTime[Idx] > 0.f && MarkStrokesA.IsValidIndex(Idx) && MarkStrokesB.IsValidIndex(Idx))
         {
@@ -1259,9 +1304,8 @@ void AXiaomaBoardActor::Tick(float DeltaSeconds)
             const float T = FMath::Clamp((IntroElapsed - Delay) / 0.38f, 0.f, 1.f);
             // 弹性落格曲线：快速下落 + 轻微回弹
             const float Drop = (1.f - T) * (1.f - T) * 220.f - FMath::Sin(T * PI) * (1.f - T) * 18.f;
-            const float RestZ = TileBaseZ.IsValidIndex(i) ? TileBaseZ[i] : 0.f;
             const FVector Cur = Tiles[i]->GetRelativeLocation();
-            Tiles[i]->SetRelativeLocation(FVector(Cur.X, Cur.Y, RestZ + (i == HighlightedCell ? 5.f : 0.f) + Drop));
+            Tiles[i]->SetRelativeLocation(FVector(Cur.X, Cur.Y, GetSettledTileZ(i) + Drop));
         }
         for (int32 Colour = 0; Colour < StandbyPonies.Num(); ++Colour)
         {
@@ -1327,9 +1371,8 @@ void AXiaomaBoardActor::SkipIntroSequence()
     {
         if (Tiles[i])
         {
-            const float RestZ = TileBaseZ.IsValidIndex(i) ? TileBaseZ[i] : 0.f;
             const FVector Cur = Tiles[i]->GetRelativeLocation();
-            Tiles[i]->SetRelativeLocation(FVector(Cur.X, Cur.Y, RestZ + (i == HighlightedCell ? 5.f : 0.f)));
+            Tiles[i]->SetRelativeLocation(FVector(Cur.X, Cur.Y, GetSettledTileZ(i)));
         }
     }
     for (int32 c = 0; c < StandbyPonies.Num(); ++c)

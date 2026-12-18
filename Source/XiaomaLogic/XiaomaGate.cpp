@@ -18,10 +18,10 @@ constexpr float CellStep = 112.f;
 constexpr float FloorTopZ = 8.f;
 
 /** 横栏中心高度与截面：栏杆总高约 28，到主角膝盖以上，一眼看得出是"过不去" */
-constexpr float RailZ = 22.f;
-constexpr float RailThickness = 0.09f;
+constexpr float RailZ = 21.f;
+constexpr float RailThickness = 0.075f;
 /** 立柱：插在地板里往上顶，撑住横栏 */
-constexpr float PostHeight = 30.f;
+constexpr float PostHeight = 27.f;
 constexpr float PostZ = FloorTopZ + PostHeight * 0.5f;
 
 /** 开关踏板：底座贴地，按钮踩下去要明显下沉 */
@@ -66,6 +66,8 @@ UStaticMeshComponent* AXiaomaGate::AddPart(const TCHAR* BaseName, UStaticMesh* M
     {
         UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(BaseMat, this);
         Mat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Colour));
+        Mat->SetScalarParameterValue(TEXT("RoughnessBase"), 0.79f);
+        Mat->SetScalarParameterValue(TEXT("SpecularBase"), 0.16f);
         Comp->SetMaterial(0, Mat);
         if (OutMaterial)
         {
@@ -108,8 +110,9 @@ void AXiaomaGate::SetupGate(const FXiaomaGateDef& InDef, const TArray<FIntPoint>
         ? XiaomaPalette::Regions[Region].ToFColor(true)
         : FColor(150, 150, 150);
     // 木头压暗一点，免得和同色地砖糊成一片
-    const FColor Wood = Shade(RegionColour, 0.72f);
-    const FColor WoodDark = Shade(RegionColour, 0.54f);
+    const FColor Wood = FLinearColor::LerpUsingHSV(FLinearColor(FColor(169, 120, 77)),
+        FLinearColor(RegionColour), 0.20f).ToFColor(true);
+    const FColor WoodDark = FColor(133, 89, 57);
 
     // 区域边界 = 邻居不在本区域的每一条边（棋盘外也算区域外）
     const FIntPoint EdgeDirs[] = {
@@ -141,7 +144,7 @@ void AXiaomaGate::SetupGate(const FXiaomaGateDef& InDef, const TArray<FIntPoint>
             RailMeshes.Add(AddPart(TEXT("GateRail"), Cube, Center + Offset + FVector(0.f, 0.f, RailZ),
                 RailScale, Wood));
             RailMeshes.Add(AddPart(TEXT("GatePost"), Cube, Center + Offset + FVector(0.f, 0.f, PostZ),
-                FVector(0.10f, 0.10f, PostHeight / 100.f), WoodDark));
+                FVector(0.09f, 0.09f, PostHeight / 100.f), WoodDark));
         }
     }
     RailBaseLocations.Reset();
@@ -153,11 +156,11 @@ void AXiaomaGate::SetupGate(const FXiaomaGateDef& InDef, const TArray<FIntPoint>
     // 开关：贴地底座 + 一颗可以踩下去的圆柱按钮，颜色就是它守着的色区
     SwitchPadCenter = InBoard->GetCellWorldLocation(SwitchCell) - GetActorLocation();
     SwitchColour = RegionColour;
-    SwitchPad = AddPart(TEXT("GatePad"), Cube, SwitchPadCenter + FVector(0.f, 0.f, PadZ),
-        FVector(0.86f, 0.86f, 0.06f), Wood);
+    SwitchPad = AddPart(TEXT("GatePad"), Cylinder, SwitchPadCenter + FVector(0.f, 0.f, PadZ),
+        FVector(0.68f, 0.68f, 0.06f), WoodDark);
     SwitchButton = AddPart(TEXT("GateButton"), Cylinder,
         SwitchPadCenter + FVector(0.f, 0.f, ButtonUpZ),
-        FVector(0.56f, 0.56f, 0.10f), RegionColour, &SwitchMaterial);
+        FVector(0.50f, 0.50f, 0.10f), RegionColour, &SwitchMaterial);
 
     RefreshVisuals();
 }

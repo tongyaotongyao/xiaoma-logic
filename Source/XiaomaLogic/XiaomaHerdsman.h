@@ -145,6 +145,8 @@ private:
     FVector2D PendingInput = FVector2D::ZeroVector;
     bool bMovementEnabled = true;
     float BaseMoveSpeed = 230.f;
+    float GaitStrideMultiplier = 1.f;
+    bool bUsingAdventurerRig = false;
     float BoostRemaining = 0.f;
     float DustAccum = 0.f;
     float InteractAnimRemaining = 0.f;

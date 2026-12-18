@@ -228,16 +228,17 @@ def build_fence_courtyard_and_props():
 
     # 围栏内角整齐点缀高精细 PBR 干草垛（thatch_roof_angled 2K PBR）与 Poly Haven PBR 木桶
     # 左上角
-    spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_TL1", (-235.0, 680.0, GZ), 25.0, (1.05, 1.05, 1.05), snap_ground=True)
-    spawn_mesh("/Game/FarmVillage/Barrel_Apples", "QEnv_Barrel_TL", (-150.0, 725.0, GZ), 15.0, (1.05, 1.05, 1.05), snap_ground=True)
+    # Keep the pasture exits and the two paths alongside the board open.
+    spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_TL1", (-299.0, 545.0, GZ), 25.0, (1.05, 1.05, 1.05), snap_ground=True)
+    spawn_mesh("/Game/FarmVillage/Barrel_Apples", "QEnv_Barrel_TL", (-291.0, 410.0, GZ), 15.0, (1.05, 1.05, 1.05), snap_ground=True)
     # 右上角（3 捆叠放干草垛 + 木桶）
-    h1 = spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_TR1", (770.0, 695.0, GZ), -25.0, (1.05, 1.05, 1.05), snap_ground=True)
-    spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_TR2", (830.0, 635.0, GZ), -25.0, (1.05, 1.05, 1.05), snap_ground=True)
+    h1 = spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_TR1", (846.0, 570.0, GZ), -25.0, (1.05, 1.05, 1.05), snap_ground=True)
+    spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_TR2", (867.0, 482.0, GZ), -25.0, (1.05, 1.05, 1.05), snap_ground=True)
     if h1:
         o, e = h1.get_actor_bounds(False)
         top_z = o.z + e.z
-        spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_TR3", (800.0, 665.0, top_z - 4.0), -20.0, (1.00, 1.00, 1.00))
-    spawn_mesh("/Game/FarmVillage/Barrel", "QEnv_Barrel_TR", (875.0, 545.0, GZ), 40.0, (1.05, 1.05, 1.05), snap_ground=True)
+        spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_TR3", (857.0, 551.0, top_z - 4.0), -20.0, (1.00, 1.00, 1.00))
+    spawn_mesh("/Game/FarmVillage/Barrel", "QEnv_Barrel_TR", (882.0, 381.0, GZ), 40.0, (1.05, 1.05, 1.05), snap_ground=True)
     # 左下角 & 右下角
     spawn_mesh("/Game/FarmVillage/HayBale", "QEnv_Hay_BL1", (-295.0, -35.0, GZ), 85.0, (1.05, 1.05, 1.05), snap_ground=True)
     spawn_mesh("/Game/FarmVillage/Barrel", "QEnv_Barrel_BL", (-310.0, 75.0, GZ), 20.0, (1.05, 1.05, 1.05), snap_ground=True)

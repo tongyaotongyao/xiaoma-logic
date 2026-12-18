@@ -16,9 +16,12 @@ constexpr float IceCellStep = 112.f;
 constexpr float IceTopZ = 13.f;
 constexpr float IceThickness = 5.f;
 constexpr float IceCenterZ = IceTopZ - IceThickness * 0.5f;
+constexpr float IceLinkLength = 34.f;
+// Recess connecting strips under the discs to avoid coplanar translucent surfaces.
+constexpr float IceLinkThickness = IceThickness - 0.35f;
 
-const FColor IceBlue(152, 206, 232);
-const FColor IceSheen(226, 246, 253);
+const FColor IceBlue(150, 203, 211);
+const FColor IceFrost(218, 239, 235);
 }
 
 AXiaomaIceField::AXiaomaIceField()
@@ -51,6 +54,8 @@ UStaticMeshComponent* AXiaomaIceField::AddPart(const TCHAR* BaseName, UStaticMes
     {
         UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(BaseMat, this);
         Mat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Colour));
+        Mat->SetScalarParameterValue(TEXT("RoughnessBase"), 0.66f);
+        Mat->SetScalarParameterValue(TEXT("SpecularBase"), 0.24f);
         Comp->SetMaterial(0, Mat);
     }
     Comp->RegisterComponent();
@@ -87,22 +92,27 @@ void AXiaomaIceField::SetupIce(const TArray<FIntPoint>& Cells, const AXiaomaBoar
 
         // 主冰面：略小于一格的圆盘，四角露出地板，读得出"这是一块冰"而不是新地板
         AddPart(TEXT("IceDisc"), Cylinder, Center,
-            FVector(0.94f, 0.94f, IceThickness / 100.f), IceBlue);
-        // 中心高光：一层更亮更薄的圆片，让冰面看起来是透的
-        AddPart(TEXT("IceSheen"), Cylinder, Center + FVector(0.f, 0.f, IceThickness * 0.45f),
-            FVector(0.46f, 0.46f, 0.012f), IceSheen);
+            FVector(0.88f, 0.88f, IceThickness / 100.f), IceBlue);
+        // Two tapered frost streaks give the ice a silhouette distinct from round pickups.
+        for (int32 Index = 0; Index < 2; ++Index)
+        {
+            UStaticMeshComponent* Streak = AddPart(TEXT("IceFrost"), Cylinder,
+                Center + FVector(0.f, Index == 0 ? -11.f : 8.f, IceThickness * 0.5f + 0.2f),
+                FVector(Index == 0 ? 0.38f : 0.28f, 0.042f, 0.005f), IceFrost);
+            Streak->SetRelativeRotation(FRotator(0.f, 22.f, 0.f));
+        }
 
         // 相邻冰格之间补一条细冰条，把圆盘连成一条完整的冰道
         // （列号 +1 → 世界 X -112；行号 +1 → 世界 Y -112）
         if (HasIceAt(Cells, FIntPoint(Cell.X, Cell.Y + 1)))
         {
-            AddPart(TEXT("IceLinkX"), Cube, Center + FVector(-IceCellStep * 0.5f, 0.f, 0.f),
-                FVector(IceCellStep / 100.f, 0.34f, IceThickness / 100.f), IceBlue);
+            AddPart(TEXT("IceLinkX"), Cube, Center + FVector(-IceCellStep * 0.5f, 0.f, -0.175f),
+                FVector(IceLinkLength / 100.f, 0.30f, IceLinkThickness / 100.f), IceBlue);
         }
         if (HasIceAt(Cells, FIntPoint(Cell.X + 1, Cell.Y)))
         {
-            AddPart(TEXT("IceLinkY"), Cube, Center + FVector(0.f, -IceCellStep * 0.5f, 0.f),
-                FVector(0.34f, IceCellStep / 100.f, IceThickness / 100.f), IceBlue);
+            AddPart(TEXT("IceLinkY"), Cube, Center + FVector(0.f, -IceCellStep * 0.5f, -0.175f),
+                FVector(0.30f, IceLinkLength / 100.f, IceLinkThickness / 100.f), IceBlue);
         }
     }
 }

@@ -1,5 +1,7 @@
 #include "XiaomaStele.h"
 
+#include "XiaomaMaterials.h"
+
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -28,11 +30,11 @@ void AXiaomaStele::Tick(float DeltaTime)
     {
         HoverPhase += DeltaTime * 2.4f;
         FVector Loc = MarkerMesh->GetRelativeLocation();
-        Loc.Z = BaseMarkerZ + FMath::Sin(HoverPhase) * 3.5f;
+        Loc.Z = BaseMarkerZ + FMath::Sin(HoverPhase) * 2.f;
         MarkerMesh->SetRelativeLocation(Loc);
 
         FRotator Rot = MarkerMesh->GetRelativeRotation();
-        Rot.Yaw = FMath::Fmod(Rot.Yaw + DeltaTime * 65.f, 360.f);
+        Rot.Yaw = FMath::Fmod(Rot.Yaw + DeltaTime * 34.f, 360.f);
         MarkerMesh->SetRelativeRotation(Rot);
     }
 }
@@ -44,74 +46,94 @@ void AXiaomaStele::SetupStele(const FXiaomaSteleDef& InDef, const FVector& World
     HoverPhase = static_cast<float>((InDef.Cell.X * 7 + InDef.Cell.Y * 13) % 10) * 0.6f;
     SetActorLocation(WorldLocation);
 
-    // 优先采用 Quaternius 牧场木质讲台，按包围盒自动贴地并缩放到棋盘格内不遮挡角色的尺寸
-    UStaticMesh* StandAsset = LoadObject<UStaticMesh>(nullptr,
-        TEXT("/Game/Quaternius/Props/BookStand.BookStand"));
-    if (StandAsset)
+    for (UStaticMeshComponent* Part : PlaqueParts)
     {
-        StandMesh->SetStaticMesh(StandAsset);
-        const FBoxSphereBounds Bounds = StandAsset->GetBounds();
-        const float RawHeight = FMath::Max(1.f, Bounds.BoxExtent.Z * 2.f);
-        const float RawWidth = FMath::Max(1.f, FMath::Max(Bounds.BoxExtent.X, Bounds.BoxExtent.Y) * 2.f);
-        const float TargetHeight = 62.f;
-        const float MaxWidth = 52.f;
-        const float Scale = FMath::Min(TargetHeight / RawHeight, MaxWidth / RawWidth);
-        const float BottomZ = Bounds.Origin.Z - Bounds.BoxExtent.Z;
-        StandMesh->SetRelativeScale3D(FVector(Scale));
-        // 靠向棋盘格后方边缘一点点，让主角站上格子时不会被讲台挡住身体
-        StandMesh->SetRelativeLocation(FVector(-18.f, 0.f, -BottomZ * Scale));
-        // 朝向镜头（+X 方向为前）
-        StandMesh->SetRelativeRotation(FRotator(0.f, 180.f, 0.f));
-
-        const float TopZ = (Bounds.Origin.Z + Bounds.BoxExtent.Z - BottomZ) * Scale;
-        BaseMarkerZ = TopZ + 14.f;
+        Part->DestroyComponent();
     }
-    else
+    PlaqueParts.Reset();
+
+    UStaticMesh* Rounded = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Board/Tile.Tile"));
+    if (!Rounded)
     {
-        // 兜底：使用风格化木桥板材与石块组合，避免纯白盒灰方块
-        UStaticMesh* PlankAsset = LoadObject<UStaticMesh>(nullptr,
-            TEXT("/Game/Props/BridgeTrim.BridgeTrim"));
-        if (!PlankAsset)
-        {
-            PlankAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-        }
-        if (PlankAsset)
-        {
-            StandMesh->SetStaticMesh(PlankAsset);
-            const FBoxSphereBounds Bounds = PlankAsset->GetBounds();
-            const float RawHeight = FMath::Max(1.f, Bounds.BoxExtent.Z * 2.f);
-            const float ScaleZ = 56.f / RawHeight;
-            const float BottomZ = Bounds.Origin.Z - Bounds.BoxExtent.Z;
-            StandMesh->SetRelativeScale3D(FVector(0.35f, 0.35f, ScaleZ));
-            StandMesh->SetRelativeLocation(FVector(-18.f, 0.f, -BottomZ * ScaleZ));
-            if (UMaterialInterface* WoodMat = LoadObject<UMaterialInterface>(nullptr,
-                TEXT("/Game/Materials/MI_Village_Wood.MI_Village_Wood")))
-            {
-                StandMesh->SetMaterial(0, WoodMat);
-            }
-            BaseMarkerZ = 70.f;
-        }
+        Rounded = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+    }
+    UMaterialInterface* Base = XiaomaMaterials::LoadStylizedBase();
+    if (!Rounded || !Base)
+    {
+        return;
     }
 
-    // 顶部悬浮金色提示星标：一眼区分「教学告示牌」与「灰石解谜碑」
-    UStaticMesh* StarAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/HintStar.HintStar"));
-    if (!StarAsset)
+    const FBoxSphereBounds Bounds = Rounded->GetBounds();
+    const FVector SourceSize = (Bounds.BoxExtent * 2.f).ComponentMax(FVector(0.1f));
+    auto MakeFinish = [this, Base](FColor Colour, float Roughness = 0.82f)
     {
-        StarAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+        UMaterialInstanceDynamic* Finish = UMaterialInstanceDynamic::Create(Base, this);
+        Finish->SetVectorParameterValue(TEXT("Color"), FLinearColor(Colour));
+        Finish->SetScalarParameterValue(TEXT("RoughnessBase"), Roughness);
+        Finish->SetScalarParameterValue(TEXT("SpecularBase"), 0.18f);
+        return Finish;
+    };
+    auto FitPart = [&](UStaticMeshComponent* Part, FVector Center, FVector Size, UMaterialInterface* Finish,
+        FRotator Rotation = FRotator::ZeroRotator)
+    {
+        const FVector Scale = Size / SourceSize;
+        Part->SetStaticMesh(Rounded);
+        Part->SetRelativeTransform(FTransform(Rotation,
+            Center - Rotation.RotateVector(Bounds.Origin * Scale), Scale));
+        Part->SetMaterial(0, Finish);
+    };
+    auto AddPart = [&](FVector Center, FVector Size, UMaterialInterface* Finish,
+        FRotator Rotation = FRotator::ZeroRotator)
+    {
+        UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+        Part->SetupAttachment(SceneRoot);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        FitPart(Part, Center, Size, Finish, Rotation);
+        AddInstanceComponent(Part);
+        Part->RegisterComponent();
+        PlaqueParts.Add(Part);
+    };
+
+    constexpr float FloorTop = 8.f;
+    constexpr float RearOffset = 22.f;
+    UMaterialInterface* Stone = MakeFinish(FColor(167, 150, 119));
+    UMaterialInterface* Wood = MakeFinish(FColor(151, 103, 66));
+    UMaterialInterface* Maple = MakeFinish(FColor(209, 159, 99));
+    UMaterialInterface* Parchment = MakeFinish(FColor(244, 223, 173));
+    UMaterialInterface* Ink = MakeFinish(FColor(124, 103, 65));
+
+    FitPart(StandMesh, FVector(0.f, RearOffset, FloorTop + 3.f), FVector(38.f, 24.f, 6.f), Stone);
+    for (float Side : {-1.f, 1.f})
+    {
+        AddPart(FVector(Side * 12.f, RearOffset, 25.f), FVector(7.f, 9.f, 25.f), Wood);
     }
-    if (StarAsset)
+
+    const FRotator Slant(0.f, 0.f, -29.f);
+    const FVector PlaqueCenter(0.f, RearOffset, 39.f);
+    AddPart(PlaqueCenter, FVector(48.f, 32.f, 5.f), Maple, Slant);
+    AddPart(PlaqueCenter + Slant.RotateVector(FVector(0.f, 0.f, 2.9f)),
+        FVector(40.f, 25.f, 1.5f), Parchment, Slant);
+    for (int32 Line = 0; Line < 3; ++Line)
     {
-        MarkerMesh->SetStaticMesh(StarAsset);
-        const FBoxSphereBounds StarBounds = StarAsset->GetBounds();
-        const float MaxExtent = FMath::Max(1.f, StarBounds.BoxExtent.GetMax());
-        const float StarScale = 10.f / MaxExtent;
-        MarkerMesh->SetRelativeScale3D(FVector(StarScale));
-        MarkerMesh->SetRelativeLocation(FVector(-18.f, 0.f, BaseMarkerZ));
-        if (UMaterialInterface* GoldMat = LoadObject<UMaterialInterface>(nullptr,
-            TEXT("/Game/Props/MI_HintStarGold.MI_HintStarGold")))
-        {
-            MarkerMesh->SetMaterial(0, GoldMat);
-        }
+        AddPart(PlaqueCenter + Slant.RotateVector(FVector(Line == 2 ? -5.f : 0.f, 5.f - Line * 5.f, 3.9f)),
+            FVector(Line == 2 ? 18.f : 28.f, 1.5f, 0.55f), Ink, Slant);
+    }
+
+    UStaticMesh* Star = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/HintStar.HintStar"));
+    if (!Star)
+    {
+        Star = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+    }
+    if (Star)
+    {
+        const FBoxSphereBounds MarkerBounds = Star->GetBounds();
+        const float Scale = 7.5f / FMath::Max(1.f, MarkerBounds.BoxExtent.GetMax());
+        BaseMarkerZ = 63.f - MarkerBounds.Origin.Z * Scale;
+        MarkerMesh->SetStaticMesh(Star);
+        MarkerMesh->SetRelativeTransform(FTransform(FRotator::ZeroRotator,
+            FVector(0.f, RearOffset, BaseMarkerZ), FVector(Scale)));
+        MarkerMesh->SetMaterial(0, MakeFinish(FColor(249, 208, 119), 0.60f));
+        MarkerMesh->SetCastShadow(false);
     }
 }
 
@@ -127,7 +149,16 @@ bool AXiaomaStele::TryInteract(FIntPoint Cell)
         // 读过一次后星标略微缩小，表示已阅读（仍可重复按 E 重温提示，不进存档）
         if (MarkerMesh)
         {
-            MarkerMesh->SetRelativeScale3D(MarkerMesh->GetRelativeScale3D() * 0.65f);
+            const float OldScale = MarkerMesh->GetRelativeScale3D().Z;
+            const float NewScale = OldScale * 0.65f;
+            if (const UStaticMesh* Mesh = MarkerMesh->GetStaticMesh())
+            {
+                BaseMarkerZ += Mesh->GetBounds().Origin.Z * (OldScale - NewScale);
+                FVector Location = MarkerMesh->GetRelativeLocation();
+                Location.Z = BaseMarkerZ + FMath::Sin(HoverPhase) * 2.f;
+                MarkerMesh->SetRelativeLocation(Location);
+            }
+            MarkerMesh->SetRelativeScale3D(FVector(NewScale));
         }
     }
     return true;

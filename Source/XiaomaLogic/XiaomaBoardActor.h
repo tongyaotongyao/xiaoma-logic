@@ -39,6 +39,7 @@ public:
 
     /** 获取指定格子的世界坐标（供机关和道具定位） */
     FVector GetCellWorldLocation(FIntPoint Cell) const;
+    bool TryGetSettledCellSurfaceZ(int32 Index, float& SurfaceZ) const;
 
     void Celebrate();
     void StartIntroSequence();
@@ -167,6 +168,7 @@ private:
     TArray<float> StandbyRejectTime;
     TArray<float> StandbyHopTime;
     TArray<float> TileBaseZ;
+    float GetSettledTileZ(int32 Index) const;
     TArray<float> TileBounceTime;
     TArray<float> MarkPopTime;
 

@@ -26,10 +26,8 @@ for name, rgb in palette.items():
 
 tile = assets.load_asset("/Game/Board/Tile")
 cube = assets.load_asset("/Engine/BasicShapes/Cube")
-cylinder = assets.load_asset("/Engine/BasicShapes/Cylinder")
 cream = assets.load_asset("/Game/Environment/MI_Cream")
-wood = assets.load_asset("/Game/Environment/MI_Wood")
-assert tile and cube and cylinder and cream and wood
+assert tile and cube and cream
 by_label["软草地"].set_actor_scale3d(unreal.Vector(65, 65, 0.5))
 for label in ("棋盘木质底座", "棋盘浅色基座"):
     component = by_label[label].static_mesh_component
@@ -81,16 +79,11 @@ def ensure_prop(label, mesh, loc, scale, mat):
     return prop
 
 
-# 在上侧搭建木栅栏待命区（6 匹小马由运行时 AXiaomaBoardActor 管理）
+# 保留开放式活动区地台，移除旧场景遗留的待命区围栏。
 ensure_prop("待命区地台", cube, (280, 815, -36), (6.6, 1.45, 0.16), cream)
-for index in range(7):
-    post_x = -20 + index * 100
-    ensure_prop(f"待命栅栏柱_{index}", cylinder, (post_x, 735, -2), (0.10, 0.10, 0.52), wood)
-    ensure_prop(f"待命后柱_{index}", cylinder, (post_x, 895, -2), (0.10, 0.10, 0.52), wood)
-ensure_prop("待命前横栏_上", cube, (280, 735, 10), (6.2, 0.08, 0.07), wood)
-ensure_prop("待命前横栏_下", cube, (280, 735, -10), (6.2, 0.08, 0.07), wood)
-ensure_prop("待命后横栏_上", cube, (280, 895, 10), (6.2, 0.08, 0.07), wood)
-ensure_prop("待命后横栏_下", cube, (280, 895, -10), (6.2, 0.08, 0.07), wood)
+for label, actor in by_label.items():
+    if label.startswith(("待命栅栏柱_", "待命后柱_", "待命前横栏_", "待命后横栏_")):
+        actors.destroy_actor(actor)
 
 for index, (x, y) in enumerate(((-152, -70), (715, -42), (40, -125),
                                 (570, -138), (-155, 585), (715, 592))):

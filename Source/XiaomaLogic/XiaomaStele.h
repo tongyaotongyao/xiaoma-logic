@@ -9,7 +9,7 @@ class USceneComponent;
 
 /**
  * 场内教学告示石碑/木牌：站在对应格按 E 在底部状态栏展示 levels.json 中配置的规则提示。
- * 使用牧场风格化木质讲台 + 悬浮金色星标造型，纯只读展示，不写入存档。
+ * 使用牧场风格化木质讲台 + 柔和的金色阅读标识，纯只读展示，不写入存档。
  */
 UCLASS()
 class XIAOMALOGIC_API AXiaomaStele : public AXiaomaMechanism
@@ -43,4 +43,7 @@ private:
 
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> MarkerMesh;
+
+    UPROPERTY()
+    TArray<TObjectPtr<UStaticMeshComponent>> PlaqueParts;
 };

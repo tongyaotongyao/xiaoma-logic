@@ -4,7 +4,10 @@
 #include "XiaomaHerdsman.h"
 #include "XiaomaPalette.h"
 #include "Algo/Count.h"
+#include "Animation/AnimSingleNodeInstance.h"
+#include "Animation/AnimationAsset.h"
 #include "Components/PoseableMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -94,10 +97,55 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
         auto* Material = CastChecked<UMaterialInstanceDynamic>(Piece->GetMaterial(0));
         const FLinearColor RestColor = Material->K2_GetVectorParameterValue(TEXT("Color"));
         const double RestZ = Piece->GetComponentLocation().Z;
+        float RestSurface = 0.f;
+        float AdjacentRestSurface = 0.f;
+        TestTrue(TEXT("Adjacent tiles have support surfaces"),
+            Board->TryGetSettledCellSurfaceZ(0, RestSurface)
+            && Board->TryGetSettledCellSurfaceZ(1, AdjacentRestSurface));
         Board->SetHighlightedCell(0);
         TestTrue(TEXT("Highlight brightens the visible cake"), Material->K2_GetVectorParameterValue(TEXT("Color"))
             .Equals(FMath::Lerp(RestColor, FLinearColor::White, 0.28f)));
         TestEqual(TEXT("The visible cake rises with the collision tile"), Piece->GetComponentLocation().Z, RestZ + 5.0, 0.01);
+        float SettledSurface = 0.f;
+        TestTrue(TEXT("The highlighted tile has a support surface 5 cm higher"),
+            Board->TryGetSettledCellSurfaceZ(0, SettledSurface)
+            && FMath::IsNearlyEqual(SettledSurface, RestSurface + 5.f, 0.01f));
+        Board->Tick(0.12f);
+        TestEqual(TEXT("The visible tile dips 4.5 cm halfway through its bounce"),
+            Piece->GetComponentLocation().Z, RestZ + 0.5, 0.01);
+        float BounceSurface = 0.f;
+        TestTrue(TEXT("The support surface stays fixed at the deepest point of the dip"),
+            Board->TryGetSettledCellSurfaceZ(0, BounceSurface)
+            && FMath::IsNearlyEqual(BounceSurface, SettledSurface, 0.01f));
+        Board->Tick(0.12f);
+        TestEqual(TEXT("The visible tile rebounds to its highlighted height"),
+            Piece->GetComponentLocation().Z, RestZ + 5.0, 0.01);
+
+        Board->SetHighlightedCell(1);
+        Board->Tick(0.12f);
+        float AdjacentSurface = 0.f;
+        TestTrue(TEXT("Moving the highlight preserves the adjacent tile's raised support during the bounce"),
+            Board->TryGetSettledCellSurfaceZ(1, AdjacentSurface)
+            && FMath::IsNearlyEqual(AdjacentSurface, AdjacentRestSurface + 5.f, 0.01f));
+        const float SupportStep = AdjacentSurface - SettledSurface;
+        const float RestStep = AdjacentRestSurface - RestSurface;
+        TestTrue(FString::Printf(TEXT("Adjacent support step %.3f cm matches the real tile step %.3f cm"), SupportStep, RestStep),
+            FMath::IsNearlyEqual(SupportStep, RestStep, 0.01f) && FMath::Abs(RestStep) > 0.01f
+            && FMath::Abs(RestStep) < 1.8f);
+        AddInfo(FString::Printf(TEXT("Adjacent support step: %.3f cm (static tile step: %.3f cm)"), SupportStep, RestStep));
+
+        Board->SetHighlightedCell(0);
+        Board->StartIntroSequence();
+        TestTrue(TEXT("The intro still raises the visible tile"), Piece->GetComponentLocation().Z > RestZ + 100.0);
+        float IntroSurface = 0.f;
+        TestTrue(TEXT("The support surface stays at the settled height when the intro starts"),
+            Board->TryGetSettledCellSurfaceZ(0, IntroSurface) && FMath::IsNearlyEqual(IntroSurface, SettledSurface, 0.01f));
+        Board->Tick(0.1f);
+        TestTrue(TEXT("The support surface stays fixed while the tile descends"),
+            Board->TryGetSettledCellSurfaceZ(0, IntroSurface) && FMath::IsNearlyEqual(IntroSurface, SettledSurface, 0.01f));
+        Board->Tick(1.35f);
+        TestTrue(TEXT("The actual tile surface agrees when the intro ends"), !Board->IsIntroPlaying()
+            && Board->TryGetSettledCellSurfaceZ(0, IntroSurface) && FMath::IsNearlyEqual(IntroSurface, SettledSurface, 0.01f));
         Board->SetHighlightedCell(INDEX_NONE);
     }
 
@@ -267,12 +315,14 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
         return false;
     }
     UPoseableMeshComponent* GaitBodies[6] = {};
+    TArray<USceneComponent*> PonyParts[6];
     const TInlineComponentArray<UPoseableMeshComponent*> PosedBodies(Board);
     TestEqual(TEXT("Only the six waiting pony carriers use the gait mesh"), PosedBodies.Num(), 6);
     const FName GaitBones[4] = {TEXT("leg_front_left"), TEXT("leg_front_right"),
         TEXT("leg_hind_left"), TEXT("leg_hind_right")};
     for (int32 Index = 0; Index < WaitingPonies.Num(); ++Index)
     {
+        WaitingPonies[Index]->GetChildrenComponents(true, PonyParts[Index]);
         for (UPoseableMeshComponent* Body : PosedBodies)
         {
             if (Body->GetAttachParent() == WaitingPonies[Index])
@@ -303,9 +353,11 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     bool bSawLegPhases[6] = {};
     bool bRestedWhileDrinking[6] = {};
     bool bStayedClearOfTroughs = true;
+    bool bStayedOffBoard = true;
+    bool bReachedSideMeadow[6] = {};
     bool bFollowedTerrain = true;
     float LargestPastureStep = 0.f;
-    for (int32 Frame = 0; Frame < 700; ++Frame)
+    for (int32 Frame = 0; Frame < 1000; ++Frame)
     {
         FVector PreviousPositions[6];
         for (int32 Index = 0; Index < WaitingPonies.Num(); ++Index)
@@ -337,7 +389,20 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
             const bool bOnGrass = Index < 3 ? Position.X < -95.f : Position.X > 655.f;
             LargestPastureStep = FMath::Max(LargestPastureStep,
                 static_cast<float>(FVector::Dist(Position, PreviousPositions[Index])));
-            bStayedClearOfTroughs &= Position.Y >= 792.f && Position.Y <= 868.f;
+            // Only the two outer paths extend forward, and only from beyond the platform ends.
+            bStayedClearOfTroughs &= Position.Y >= 792.f || Position.X < -120.f || Position.X > 680.f;
+            FBox PonyBox = Pony->CalcBounds(Pony->GetComponentTransform()).GetBox();
+            for (const USceneComponent* Part : PonyParts[Index])
+            {
+                if (const auto* MeshPart = Cast<UPrimitiveComponent>(Part); MeshPart && MeshPart->IsVisible())
+                {
+                    PonyBox += MeshPart->CalcBounds(MeshPart->GetComponentTransform()).GetBox();
+                }
+            }
+            bStayedOffBoard &= PonyBox.Max.X < -90.f || PonyBox.Min.X > 650.f
+                || PonyBox.Min.Y > 650.f || PonyBox.Max.Y < -90.f;
+            bReachedSideMeadow[Index] |= Position.Y < 240.f
+                && (Index == 0 ? Position.X < -145.f : Position.X > 705.f);
             if (Position.X < -74.f || Position.X > 634.f)
             {
                 bFollowedTerrain &= Position.Z >= -45.01f && Position.Z <= -43.5f;
@@ -368,12 +433,16 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Ponies settle at the height of the meadow and the platform"), bFollowedTerrain);
     TestTrue(FString::Printf(TEXT("The largest walking step is under 6 cm per sample (measured %.2f cm)"),
         LargestPastureStep), LargestPastureStep < 6.f);
-    TestTrue(TEXT("Waiting ponies stay behind the troughs throughout the circuit"), bStayedClearOfTroughs);
+    TestTrue(TEXT("Waiting ponies pass in front of the troughs only outside the platform"), bStayedClearOfTroughs);
+    TestTrue(TEXT("Waiting pony bounds stay outside the entire board plinth on every sampled step"), bStayedOffBoard);
+    TestTrue(TEXT("The outer ponies walk deep into the grass on both sides of the board"),
+        bReachedSideMeadow[0] && bReachedSideMeadow[5]);
 
     const auto IsOnGrass = [Carrier, Colour]()
     {
         const FVector Position = Carrier->GetRelativeLocation();
         return (Colour < 3 ? Position.X < -95.f : Position.X > 655.f)
+            && ((Colour != 0 && Colour != 5) || Position.Y < 300.f)
             && FMath::IsNearlyEqual(Position.Z, -45.0, 0.01);
     };
     for (int32 Frame = 0; Frame < 700 && !IsOnGrass(); ++Frame)
@@ -409,6 +478,17 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("After recall the pony rests at home before leaving again"), IsAtStandby());
 
     AXiaomaHerdsman* Herdsman = World->SpawnActor<AXiaomaHerdsman>();
+    const TInlineComponentArray<USkeletalMeshComponent*> CharacterMeshes(Herdsman);
+    USkeletalMeshComponent* const* VisualMesh = CharacterMeshes.FindByPredicate([](const USkeletalMeshComponent* Mesh)
+    {
+        return Mesh->GetFName() == TEXT("HerdsmanMesh");
+    });
+    USkeletalMeshComponent* Character = VisualMesh ? *VisualMesh : nullptr;
+    TestTrue(TEXT("The normal game path selects Adventurer with its animation set"),
+        Character && Character->GetSkeletalMeshAsset()
+        && Character->GetSkeletalMeshAsset()->GetFName() == TEXT("Adventurer"));
+    TestTrue(TEXT("Adventurer uses the calibrated gameplay scale"),
+        Character && Character->GetRelativeScale3D().Equals(FVector(0.96f)));
     Herdsman->TeleportToCell(FIntPoint(2, 2));
     const FVector BeforeWalking = Herdsman->GetActorLocation();
     Herdsman->MoveForwardInput(1.f);
@@ -416,6 +496,43 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     Herdsman->MoveForwardInput(0.f);
     TestEqual(TEXT("Base movement covers 57.5 cm in 0.25 s"),
         FVector::Dist2D(Herdsman->GetActorLocation(), BeforeWalking), 57.5, 0.01);
+    if (Character)
+    {
+        UAnimSingleNodeInstance* Animation = Character->GetSingleNodeInstance();
+        if (TestNotNull(TEXT("Adventurer uses a single-node animation instance"), Animation))
+        {
+            const UAnimationAsset* Run = Animation->GetCurrentAsset();
+            TestTrue(TEXT("Full keyboard input plays the full-speed hop"),
+                Run && Run->GetFName() == TEXT("RunHopA"));
+        }
+        TestTrue(TEXT("Adventurer uses the calibrated run cadence"),
+            FMath::IsNearlyEqual(Character->GetPlayRate(), 230.f / (230.f * 0.96f), 0.01f));
+        const FName RelaxedHands(TEXT("RelaxedHands"));
+        const USkeletalMesh* Mesh = Character->GetSkeletalMeshAsset();
+        TestTrue(TEXT("The Adventurer mesh contains the relaxed hand shape"),
+            Mesh && Mesh->FindMorphTarget(RelaxedHands) != nullptr);
+        TestEqual(TEXT("Full keyboard input relaxes both hands"), Character->GetMorphTarget(RelaxedHands), 1.f);
+        Character->SetPosition(0.25f * 20.f / 24.f, false);
+        const FVector BeforeSlowWalk = Herdsman->GetActorLocation();
+        Herdsman->MoveForwardInput(0.4f);
+        Herdsman->Tick(0.1f);
+        const double ActualWalkSpeed = FVector::Dist2D(Herdsman->GetActorLocation(), BeforeSlowWalk) / 0.1;
+        if (Animation)
+        {
+            const UAnimationAsset* Walk = Animation->GetCurrentAsset();
+            TestTrue(TEXT("Partial input plays the slower hop"), Walk && Walk->GetFName() == TEXT("WalkHopA"));
+        }
+        TestTrue(TEXT("Walk cadence matches actual partial-input displacement"),
+            FMath::IsNearlyEqual(Character->GetPlayRate() * 90.0 * 0.96, ActualWalkSpeed, 0.1));
+        TestTrue(TEXT("Switching from run to walk preserves the foot phase"),
+            FMath::IsNearlyEqual(Character->GetPosition(), 0.25f * 28.f / 24.f, 0.025f));
+        TestEqual(TEXT("Slow movement also relaxes both hands"), Character->GetMorphTarget(RelaxedHands), 1.f);
+        Herdsman->MoveForwardInput(0.f);
+        Herdsman->Tick(0.1f);
+        TestTrue(TEXT("Standing still switches back to idle"),
+            FMath::IsNearlyEqual(Character->GetPlayRate(), 1.f));
+        TestEqual(TEXT("Stopping restores the hand shape for interactions"), Character->GetMorphTarget(RelaxedHands), 0.f);
+    }
     TInlineComponentArray<UStaticMeshComponent*> Props(Herdsman);
     UStaticMeshComponent* const* WandHandle = Props.FindByPredicate([](const UStaticMeshComponent* Mesh)
     {
@@ -423,9 +540,17 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     });
     if (TestNotNull(TEXT("Wand attached to the casting hand"), WandHandle))
     {
+        const USceneComponent* Wand = (*WandHandle)->GetAttachParent();
+        TestTrue(TEXT("Wand uses Adventurer's right hand bone"), Wand && Character
+            && Wand->GetAttachParent() == Character && Wand->GetAttachSocketName() == TEXT("hand_r"));
         TestFalse(TEXT("Wand hidden when idle"), (*WandHandle)->IsVisible());
         Herdsman->PlaySummonAnim();
         TestTrue(TEXT("Wand visible while casting"), (*WandHandle)->IsVisible());
+        if (Character)
+        {
+            TestTrue(TEXT("Adventurer starts the custom cast at its wind-up"),
+                FMath::IsNearlyZero(Character->GetPosition(), 0.01f));
+        }
     }
     World->DestroyWorld(false);
     return true;

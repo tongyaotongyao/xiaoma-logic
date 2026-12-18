@@ -128,6 +128,7 @@ public:
     void SetAmbientVolume(float Value);
     void SaveSettingsNow();
     int32 GetQualityPreset() const;
+    int32 GetActiveQualityPreset() const { return ActiveQualityPreset; }
     void CycleQualityPreset();
     void ApplyQualityPreset(int32 Preset);
 

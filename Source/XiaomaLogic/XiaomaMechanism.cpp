@@ -38,6 +38,61 @@ const FColor RuneColours[] = {
     FColor(242, 240, 232),
 };
 
+struct FBoardPropFinish
+{
+    const TCHAR* SlotName;
+    FColor Colour;
+};
+
+const FBoardPropFinish ObstacleFinishes[] = {
+    { TEXT("MI_Obs_Stone"), FColor(156, 148, 128) },
+    { TEXT("MI_Obs_StoneSub"), FColor(134, 126, 108) },
+    { TEXT("MI_Obs_Moss"), FColor(117, 145, 82) },
+    { TEXT("MI_Obs_Bark"), FColor(146, 100, 65) },
+    { TEXT("MI_Obs_WoodTop"), FColor(209, 166, 109) },
+    { TEXT("MI_Obs_Sprout"), FColor(119, 157, 87) },
+    { TEXT("MI_Obs_Straw"), FColor(219, 175, 91) },
+    { TEXT("MI_Obs_StrawInner"), FColor(192, 145, 69) },
+    { TEXT("MI_Obs_Rope"), FColor(148, 102, 61) },
+};
+
+void FitBoardProp(USceneComponent& Component, const FBoxSphereBounds& Bounds,
+    float MaxWidth, float MaxHeight, const FRotator& Rotation)
+{
+    // The horizontal diameter limits the footprint even when the prop is rotated.
+    const double Diameter = 2.0 * FVector2D(Bounds.BoxExtent.X, Bounds.BoxExtent.Y).Size();
+    const double WidthScale = MaxWidth / FMath::Max(1.0, Diameter);
+    const double HeightScale = FMath::Min(WidthScale, MaxHeight / FMath::Max(1.0, 2.0 * Bounds.BoxExtent.Z));
+    const FVector Scale(WidthScale, WidthScale, HeightScale);
+    const FVector GroundPivot(Bounds.Origin.X, Bounds.Origin.Y, Bounds.Origin.Z - Bounds.BoxExtent.Z);
+    Component.SetRelativeTransform(FTransform(Rotation,
+        FVector(0.f, 0.f, MechFloorTopZ) - Rotation.RotateVector(GroundPivot * Scale), Scale));
+}
+
+void SoftenTrimMaterials(UMeshComponent& Component, UObject* Owner, FLinearColor WoodTint)
+{
+    const FName TintName(TEXT("BaseColorFactor"));
+    for (int32 Slot = 0; Slot < Component.GetNumMaterials(); ++Slot)
+    {
+        UMaterialInterface* Original = Component.GetMaterial(Slot);
+        FLinearColor Tint;
+        if (!Original || !Original->GetVectorParameterValue(FHashedMaterialParameterInfo(TintName), Tint))
+        {
+            continue;
+        }
+        // Keep the wood and metal atlas textures and their UVs.
+        const bool bMetal = Original->GetName().Contains(TEXT("Metal"));
+        auto* Material = UMaterialInstanceDynamic::Create(Original, Owner);
+        Material->SetVectorParameterValue(TintName, Tint * (bMetal
+            ? FLinearColor(1.f, 0.94f, 0.82f) : WoodTint));
+        if (bMetal)
+        {
+            Material->SetScalarParameterValue(TEXT("MetallicFactor"), 0.68f);
+        }
+        Component.SetMaterial(Slot, Material);
+    }
+}
+
 UStaticMeshComponent* AddMeshPart(AActor* Owner, USceneComponent* Parent, const TCHAR* Name,
     UStaticMesh* Mesh, const FVector& Location, const FVector& Scale, const FColor& Colour,
     UMaterialInstanceDynamic** OutMaterial)
@@ -120,12 +175,14 @@ void AXiaomaChest::SetupChest(const FXiaomaChestDef& InDef, const FVector& World
     bChestAnimInitialized = false;
     bChestOpenedAnim = false;
 
+    float GemHeight = 48.f;
     if (ChestSK && ChestSkeletalMesh)
     {
+        const FBoxSphereBounds Bounds = ChestSK->GetImportedBounds();
         ChestSkeletalMesh->SetSkeletalMesh(ChestSK);
-        ChestSkeletalMesh->SetRelativeLocation(FVector(0.f, 0.f, 8.f));
-        ChestSkeletalMesh->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
-        ChestSkeletalMesh->SetRelativeScale3D(FVector(0.58f));
+        FitBoardProp(*ChestSkeletalMesh, Bounds, 66.f, 43.f, FRotator(0.f, -90.f, 0.f));
+        SoftenTrimMaterials(*ChestSkeletalMesh, this, FLinearColor(1.f, 0.94f, 0.83f));
+        GemHeight = MechFloorTopZ + 2.f * Bounds.BoxExtent.Z * ChestSkeletalMesh->GetRelativeScale3D().Z + 7.f;
         ChestSkeletalMesh->SetCastShadow(true);
         ChestSkeletalMesh->SetVisibility(true);
         BaseMesh->SetVisibility(false);
@@ -154,7 +211,7 @@ void AXiaomaChest::SetupChest(const FXiaomaChestDef& InDef, const FVector& World
     if (Sphere && BaseMat)
     {
         GemMesh->SetStaticMesh(Sphere);
-        GemMesh->SetRelativeLocation(FVector(0.f, 0.f, ChestSK ? 56.f : 48.f));
+        GemMesh->SetRelativeLocation(FVector(0.f, 0.f, GemHeight));
         GemMesh->SetRelativeScale3D(FVector(0.16f));
 
         GemMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
@@ -1011,9 +1068,6 @@ void AXiaomaObstacle::SetupObstacle(const FIntPoint& InCell, const FVector& Worl
         return;
     }
 
-    MainMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
-    UMaterialInstanceDynamic* TrimMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
-
     const int32 Kind = ((Variant % 3) + 3) % 3;
     // 统一替换为牧场童话风格化障碍物：圆润卡通苔石 / 小木桩墩 / 圆润草垛
     const TCHAR* MeshPaths[3] = {
@@ -1021,24 +1075,33 @@ void AXiaomaObstacle::SetupObstacle(const FIntPoint& InCell, const FVector& Worl
         TEXT("/Game/Props/ObsWoodStump.ObsWoodStump"),
         TEXT("/Game/Props/ObsHayBale.ObsHayBale")
     };
-    const float TargetMaxWidth[3] = { 76.f, 70.f, 76.f };
-    const float TargetMaxHeight[3] = { 58.f, 64.f, 66.f };
+    const float TargetMaxWidth[3] = { 68.f, 62.f, 70.f };
+    const float TargetMaxHeight[3] = { 36.f, 44.f, 44.f };
 
     if (UStaticMesh* StyledMesh = LoadObject<UStaticMesh>(nullptr, MeshPaths[Kind]))
     {
-        const FBoxSphereBounds Bounds = StyledMesh->GetBounds();
-        const float RawW = FMath::Max(1.f, FMath::Max(Bounds.BoxExtent.X, Bounds.BoxExtent.Y) * 2.f);
-        const float RawH = FMath::Max(1.f, Bounds.BoxExtent.Z * 2.f);
-        const float Scale = FMath::Min(TargetMaxWidth[Kind] / RawW, TargetMaxHeight[Kind] / RawH);
-        const float BottomZ = Bounds.Origin.Z - Bounds.BoxExtent.Z;
         MainMesh->SetStaticMesh(StyledMesh);
-        MainMesh->SetRelativeLocation(FVector(0.f, 0.f, -BottomZ * Scale));
-        MainMesh->SetRelativeRotation(FRotator(0.f, (Variant * 67) % 360, 0.f));
-        MainMesh->SetRelativeScale3D(FVector(Scale));
+        FitBoardProp(*MainMesh, StyledMesh->GetBounds(), TargetMaxWidth[Kind], TargetMaxHeight[Kind],
+            FRotator(0.f, (Variant * 67) % 360, 0.f));
+        for (const FBoardPropFinish& Finish : ObstacleFinishes)
+        {
+            const int32 Slot = MainMesh->GetMaterialIndex(FName(Finish.SlotName));
+            if (Slot != INDEX_NONE)
+            {
+                auto* Material = UMaterialInstanceDynamic::Create(BaseMat, this);
+                Material->SetVectorParameterValue(TEXT("Color"), FLinearColor(Finish.Colour));
+                Material->SetScalarParameterValue(TEXT("RoughnessBase"), 0.84f);
+                Material->SetScalarParameterValue(TEXT("SpecularBase"), 0.24f);
+                MainMesh->SetMaterial(Slot, Material);
+            }
+        }
         MainMesh->SetCastShadow(true);
         TrimMesh->SetVisibility(false);
         return;
     }
+
+    MainMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
+    UMaterialInstanceDynamic* TrimMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
     if (Kind == 0)
     {
         // 石头：一大一小两块，低矮有阴影
@@ -1112,19 +1175,19 @@ void AXiaomaPushBox::SetupBox(const FIntPoint& InCell, const FVector& WorldLocat
     if (UStaticMesh* CrateMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Quaternius/Props/Crate_Wooden.Crate_Wooden")))
     {
         BodyMesh->SetStaticMesh(CrateMesh);
-        BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, 12.5f));
-        BodyMesh->SetRelativeScale3D(FVector(0.85f));
+        FitBoardProp(*BodyMesh, CrateMesh->GetBounds(), 74.f, 47.f, FRotator::ZeroRotator);
+        SoftenTrimMaterials(*BodyMesh, this, FLinearColor(0.93f, 1.f, 0.82f));
         BodyMesh->SetCastShadow(true);
         TopMesh->SetVisibility(false);
         return;
     }
     BodyMesh->SetStaticMesh(Cube);
-    BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, 31.f));
-    BodyMesh->SetRelativeScale3D(FVector(0.78f, 0.78f, 0.62f));
+    BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, MechFloorTopZ + 20.f));
+    BodyMesh->SetRelativeScale3D(FVector(0.51f, 0.51f, 0.40f));
 
     TopMesh->SetStaticMesh(Cube);
-    TopMesh->SetRelativeLocation(FVector(0.f, 0.f, 60.f));
-    TopMesh->SetRelativeScale3D(FVector(0.84f, 0.84f, 0.08f));
+    TopMesh->SetRelativeLocation(FVector(0.f, 0.f, MechFloorTopZ + 42.5f));
+    TopMesh->SetRelativeScale3D(FVector(0.52f, 0.52f, 0.05f));
 
     BodyMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
     BodyMaterial->SetVectorParameterValue(TEXT("Color"), FLinearColor(FColor(154, 110, 66)));

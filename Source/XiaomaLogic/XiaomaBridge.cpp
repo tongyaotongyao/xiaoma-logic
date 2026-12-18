@@ -13,12 +13,13 @@ namespace
 /** 地板顶面在 z≈8；木板顶面做到 13，和冰面同高，不会把主角的脚埋进去 */
 constexpr float PlankCenterZ = 10.f;
 constexpr float PlankThickness = 0.06f;
+constexpr float BridgeFloorZ = 8.f;
 constexpr float PitZ = 8.6f;
 
-const FColor PlankWood(146, 96, 52);
-const FColor PlankTrim(112, 72, 38);
-const FColor PitDark(38, 31, 24);
-const FColor PitInner(18, 14, 11);
+const FColor PlankWood(197, 143, 90);
+const FColor PlankTrim(149, 99, 60);
+const FColor PitDark(126, 86, 64);
+const FColor PitInner(69, 50, 41);
 }
 
 AXiaomaBridge::AXiaomaBridge()
@@ -100,9 +101,29 @@ void AXiaomaBridge::SetupBridge(const FIntPoint& InCell, const FVector& WorldLoc
         if (BridgeHeroMesh)
         {
             BridgeHeroMesh->SetStaticMesh(BridgeAsset);
-            BridgeHeroMesh->SetRelativeLocation(FVector(0.f, 0.f, 4.f));
-            BridgeHeroMesh->SetRelativeRotation(FRotator(0.f, bRunsAlongColumns ? 0.f : 90.f, 0.f));
-            BridgeHeroMesh->SetRelativeScale3D(FVector(1.0f));
+            const FBoxSphereBounds Bounds = BridgeAsset->GetBounds();
+            const FVector Size = Bounds.BoxExtent * 2.f;
+            const float WidthScale = FMath::Min(1.f, 104.f / FMath::Max(1.f, FMath::Max(Size.X, Size.Y)));
+            const FVector Scale(WidthScale, WidthScale, FMath::Min(WidthScale, 12.f / FMath::Max(1.f, Size.Z)));
+            const FRotator Rotation(0.f, bRunsAlongColumns ? 0.f : 90.f, 0.f);
+            const FVector FootCenter(Bounds.Origin.X, Bounds.Origin.Y, Bounds.Origin.Z - Bounds.BoxExtent.Z);
+            HeroBaseLocation = FVector(0.f, 0.f, BridgeFloorZ) - Rotation.RotateVector(FootCenter * Scale);
+            BridgeHeroMesh->SetRelativeTransform(FTransform(Rotation, HeroBaseLocation, Scale));
+            if (UMaterialInterface* Wood = XiaomaMaterials::LoadWoodBase())
+            {
+                const auto& Slots = BridgeAsset->GetStaticMaterials();
+                for (int32 Index = 0; Index < Slots.Num(); ++Index)
+                {
+                    const FStaticMaterial& Slot = Slots[Index];
+                    const bool bTrim = Slot.MaterialSlotName.ToString().Contains(TEXT("Trim"))
+                        || (Slot.MaterialInterface && Slot.MaterialInterface->GetName().Contains(TEXT("Trim")));
+                    UMaterialInstanceDynamic* Finish = UMaterialInstanceDynamic::Create(Wood, this);
+                    Finish->SetVectorParameterValue(TEXT("Color"), FLinearColor(bTrim ? PlankTrim : PlankWood));
+                    Finish->SetScalarParameterValue(TEXT("RoughnessBase"), 0.82f);
+                    Finish->SetScalarParameterValue(TEXT("SpecularBase"), 0.16f);
+                    BridgeHeroMesh->SetMaterial(Index, Finish);
+                }
+            }
             BridgeHeroMesh->SetVisibility(true);
         }
     }
@@ -121,8 +142,8 @@ void AXiaomaBridge::SetupBridge(const FIntPoint& InCell, const FVector& WorldLoc
             ? FVector(Offset, 0.f, PlankCenterZ)
             : FVector(0.f, Offset, PlankCenterZ);
         const FVector Scale = bSlatsLongInY
-            ? FVector(0.24f, 0.92f, PlankThickness)
-            : FVector(0.92f, 0.24f, PlankThickness);
+            ? FVector(0.26f, 0.82f, PlankThickness)
+            : FVector(0.82f, 0.26f, PlankThickness);
         Plank->SetStaticMesh(Cube);
         Plank->SetRelativeLocation(Location);
         Plank->SetRelativeScale3D(Scale);
@@ -142,10 +163,10 @@ void AXiaomaBridge::SetupBridge(const FIntPoint& InCell, const FVector& WorldLoc
     {
         PitMeshes[0]->SetStaticMesh(Cylinder);
         PitMeshes[0]->SetRelativeLocation(FVector(0.f, 0.f, PitZ));
-        PitMeshes[0]->SetRelativeScale3D(FVector(0.94f, 0.94f, 0.012f));
+        PitMeshes[0]->SetRelativeScale3D(FVector(0.89f, 0.89f, 0.012f));
         PitMeshes[1]->SetStaticMesh(Cylinder);
         PitMeshes[1]->SetRelativeLocation(FVector(0.f, 0.f, PitZ + 0.8f));
-        PitMeshes[1]->SetRelativeScale3D(FVector(0.78f, 0.78f, 0.012f));
+        PitMeshes[1]->SetRelativeScale3D(FVector(0.76f, 0.76f, 0.012f));
 
         UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
         if (BaseMat)
@@ -226,7 +247,7 @@ void AXiaomaBridge::Tick(float DeltaSeconds)
     const float Alpha = 1.f - (CollapseAnimTime / 0.28f);
     if (BridgeHeroMesh && BridgeHeroMesh->GetStaticMesh())
     {
-        BridgeHeroMesh->SetRelativeLocation(FVector(0.f, 0.f, 4.f - 20.f * Alpha));
+        BridgeHeroMesh->SetRelativeLocation(HeroBaseLocation - FVector(0.f, 0.f, 20.f * Alpha));
         BridgeHeroMesh->SetRelativeRotation(FRotator(28.f * Alpha, bRunsAlongColumns ? 0.f : 90.f, 12.f * Alpha));
     }
     if (CollapseAnimTime <= 0.f)
@@ -260,7 +281,7 @@ void AXiaomaBridge::RefreshVisuals()
     {
         if (!bCollapsingAnim)
         {
-            BridgeHeroMesh->SetRelativeLocation(FVector(0.f, 0.f, 4.f));
+            BridgeHeroMesh->SetRelativeLocation(HeroBaseLocation);
             BridgeHeroMesh->SetRelativeRotation(FRotator(0.f, bRunsAlongColumns ? 0.f : 90.f, 0.f));
         }
         BridgeHeroMesh->SetVisibility(bUseHero && (!bCollapsed || bCollapsingAnim));

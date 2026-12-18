@@ -40,12 +40,9 @@ protected:
     virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
-    UTextBlock* AddText(UVerticalBox* Parent, const FString& Text, int32 FontSize = 20,
-        FLinearColor Colour = FLinearColor(FColor(55, 52, 42)));
+    UTextBlock* AddText(UVerticalBox* Parent, const FString& Text, int32 FontSize, FLinearColor Colour);
     UButton* AddButton(UVerticalBox* Parent, const FString& Text, bool bPrimary = false);
     UVerticalBox* MakePanel(UCanvasPanel* Root, const FVector2D& Position,
-        const FVector2D& Size, const FVector2D& Anchor, const FVector2D& Alignment);
-    UVerticalBox* MakeWoodBoardPanel(UCanvasPanel* Root, const FVector2D& Position,
         const FVector2D& Size, const FVector2D& Anchor, const FVector2D& Alignment);
     void BuildMenu(UCanvasPanel* Root);
     void BuildLevelSelect(UCanvasPanel* Root);
@@ -59,6 +56,7 @@ private:
     UFUNCTION() void OnMenu();
     UFUNCTION() void OnResume();
     UFUNCTION() void OnPause();
+    UFUNCTION() void OnToggleLegend();
     UFUNCTION() void OnUndo();
     UFUNCTION() void OnRestart();
     UFUNCTION() void OnHint();
@@ -96,6 +94,7 @@ private:
     int32 WonEarnedStars = 0;
     int32 WonPoppedStars = 0;
     float WonStarElapsed = 0.f;
+    bool bShowLegend = false;
     bool bWonStarsInstant = false;
     int32 LastAnimSteps = -1;
     int32 LastAnimAffection = -1;

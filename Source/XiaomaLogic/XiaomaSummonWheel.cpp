@@ -54,7 +54,9 @@ void UXiaomaSummonWheel::OpenWheel(const TArray<int32>& PlacedCellByRegion,
 
     // 半透明底环提示
     UBorder* Backdrop = WidgetTree->ConstructWidget<UBorder>();
-    Backdrop->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.08f, 0.09f, 0.08f, 0.45f), 200.f));
+    const FLinearColor WheelRim(FColor(255, 242, 204, 222));
+    Backdrop->SetBrush(FSlateRoundedBoxBrush(
+        FLinearColor(FColor(36, 47, 33, 125)), 200.f, WheelRim, 2.4f));
     Backdrop->SetVisibility(ESlateVisibility::HitTestInvisible);
     UCanvasPanelSlot* BackSlot = Root->AddChildToCanvas(Backdrop);
     BackSlot->SetAnchors(FAnchors(0.5f, 0.5f));
@@ -84,7 +86,7 @@ void UXiaomaSummonWheel::OpenWheel(const TArray<int32>& PlacedCellByRegion,
 
         FButtonStyle Style;
         Style.SetNormal(FSlateRoundedBoxBrush(NormalCol, 24.f,
-            Colour == CurrentRegion ? FLinearColor::White : FLinearColor(0.2f, 0.2f, 0.2f, 0.5f),
+            Colour == CurrentRegion ? FLinearColor::White : WheelRim,
             Colour == CurrentRegion ? 3.f : 1.f));
         Style.SetHovered(FSlateRoundedBoxBrush(HoverCol, 24.f, FLinearColor::White, 3.f));
         Style.SetPressed(FSlateRoundedBoxBrush(PressCol, 24.f));
@@ -122,7 +124,7 @@ void UXiaomaSummonWheel::OpenWheel(const TArray<int32>& PlacedCellByRegion,
     const FLinearColor CenterCol = bHasPonyAtCurrentCell
         ? FLinearColor(FColor(219, 108, 102))
         : FLinearColor(FColor(245, 235, 211));
-    CenterStyle.SetNormal(FSlateRoundedBoxBrush(CenterCol, 42.f));
+    CenterStyle.SetNormal(FSlateRoundedBoxBrush(CenterCol, 42.f, WheelRim, 1.5f));
     CenterStyle.SetHovered(FSlateRoundedBoxBrush(FMath::Lerp(CenterCol, FLinearColor::White, 0.2f), 42.f));
     CenterStyle.SetPressed(FSlateRoundedBoxBrush(FMath::Lerp(CenterCol, FLinearColor::Black, 0.15f), 42.f));
     CenterBtn->SetStyle(CenterStyle);

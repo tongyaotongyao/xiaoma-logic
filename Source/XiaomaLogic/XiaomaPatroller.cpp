@@ -5,11 +5,8 @@
 #include "XiaomaHerdsman.h"
 #include "XiaomaMaterials.h"
 
-#include "Animation/AnimSequence.h"
 #include "Components/SceneComponent.h"
-#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -26,9 +23,8 @@ constexpr float HitCooldownSeconds = 1.0f;
 constexpr float MinTravelSpan = 0.75f;
 /** 判断「某个 X 墙在当前位置的哪一侧」时的浮点容差 */
 constexpr float BoundaryEpsilon = 1e-3f;
-/** 6 色小马的配色里没有「坏家伙」，捣蛋鬼自己用一套深紫 */
-const FLinearColor PatrollerBodyColour(0.34f, 0.22f, 0.44f);
-const FLinearColor PatrollerHatColour(0.20f, 0.13f, 0.28f);
+constexpr float PatrollerAttackSeconds = 0.65f;
+constexpr float PatrollerSoleZ = 8.f;
 }
 
 AXiaomaPatroller::AXiaomaPatroller()
@@ -39,27 +35,8 @@ AXiaomaPatroller::AXiaomaPatroller()
     SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
     RootComponent = SceneRoot;
 
-    auto MakePart = [this](const TCHAR* Name)
-    {
-        UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
-        Part->SetupAttachment(SceneRoot);
-        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Part->SetCastShadow(false);
-        return Part;
-    };
-
-    BodyMesh = MakePart(TEXT("Body"));
-    HatMesh = MakePart(TEXT("Hat"));
-    EarLeftMesh = MakePart(TEXT("EarLeft"));
-    EarRightMesh = MakePart(TEXT("EarRight"));
-    EyeLeftMesh = MakePart(TEXT("EyeLeft"));
-    EyeRightMesh = MakePart(TEXT("EyeRight"));
-
-    ImpMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("ImpMesh"));
-    ImpMesh->SetupAttachment(SceneRoot);
-    ImpMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    ImpMesh->SetCastShadow(true);
-    ImpMesh->SetVisibility(false);
+    FaceRoot = CreateDefaultSubobject<USceneComponent>(TEXT("FaceRoot"));
+    FaceRoot->SetupAttachment(SceneRoot);
 }
 
 void AXiaomaPatroller::SetupPatroller(const FXiaomaPatrolDef& InDef, const AXiaomaBoardActor* InBoard,
@@ -78,7 +55,7 @@ void AXiaomaPatroller::SetPatrolEnabled(bool bEnabledIn)
 {
     bPatrolEnabled = bEnabledIn;
     SetActorTickEnabled(bPatrolEnabled && Def.Path.Num() >= 2);
-    UpdateAnimationState();
+    UpdateVisualPose(0.f);
 }
 
 FVector AXiaomaPatroller::CellLocation(FIntPoint Cell) const
@@ -92,136 +69,64 @@ FVector AXiaomaPatroller::CellLocation(FIntPoint Cell) const
 
 void AXiaomaPatroller::BuildVisuals()
 {
-    USkeletalMesh* RogueSK = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Skeleton_Rogue.Skeleton_Rogue"));
-    if (!RogueSK)
-    {
-        RogueSK = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Quaternius/Monsters/Imp.Imp"));
-    }
-    if (RogueSK)
-    {
-        if (ImpMesh)
-        {
-            ImpMesh->SetSkeletalMesh(RogueSK);
-            ImpMesh->SetRelativeLocation(FVector(0.f, 0.f, 2.f));
-
-            // 用骨骼参考姿态自动计算 foot.l -> toes.l 的局部前向，确保 100% 面朝 Actor +X
-            float YawFix = -90.f;
-            const FReferenceSkeleton& RefSkel = RogueSK->GetRefSkeleton();
-            auto GetCompLoc = [&RefSkel](const FName& BoneName, FVector& OutLoc) -> bool
-            {
-                int32 Idx = RefSkel.FindBoneIndex(BoneName);
-                if (Idx == INDEX_NONE) return false;
-                FTransform Acc = FTransform::Identity;
-                while (Idx != INDEX_NONE)
-                {
-                    Acc = Acc * RefSkel.GetRefBonePose()[Idx];
-                    Idx = RefSkel.GetParentIndex(Idx);
-                }
-                OutLoc = Acc.GetLocation();
-                return true;
-            };
-            FVector FootLoc = FVector::ZeroVector;
-            FVector ToesLoc = FVector::ZeroVector;
-            if (GetCompLoc(TEXT("foot.l"), FootLoc) && GetCompLoc(TEXT("toes.l"), ToesLoc))
-            {
-                FVector Dir = ToesLoc - FootLoc;
-                Dir.Z = 0.f;
-                if (!Dir.IsNearlyZero())
-                {
-                    const float MeshForwardYaw = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
-                    YawFix = -MeshForwardYaw;
-                    UE_LOG(LogTemp, Display, TEXT("PATROLLER_FORWARD_CHECK: foot=(%.2f,%.2f) toes=(%.2f,%.2f) MeshForwardYaw=%.1f YawFix=%.1f"),
-                        FootLoc.X, FootLoc.Y, ToesLoc.X, ToesLoc.Y, MeshForwardYaw, YawFix);
-                }
-            }
-
-            ImpMesh->SetRelativeRotation(FRotator(0.f, YawFix, 0.f));
-            ImpMesh->SetRelativeScale3D(FVector(0.36f));
-            ImpMesh->SetVisibility(true);
-            ImpMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
-
-            MoveAnim = LoadObject<UAnimSequence>(nullptr,
-                Def.Speed >= 1.5f ? TEXT("/Game/Characters/Running_A.Running_A") : TEXT("/Game/Characters/Walking_D_Skeletons.Walking_D_Skeletons"));
-            IdleAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Idle_B.Idle_B"));
-            AttackAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/1H_Melee_Attack_Chop.1H_Melee_Attack_Chop"));
-
-            const FBoxSphereBounds Bounds = RogueSK->GetBounds();
-            UE_LOG(LogTemp, Display, TEXT("PATROLLER_ASSET_CHECK: Mesh=%s OriginZ=%.2f Extent=(%.2f,%.2f,%.2f) MoveLen=%.2f IdleLen=%.2f AtkLen=%.2f"),
-                *RogueSK->GetName(), Bounds.Origin.Z, Bounds.BoxExtent.X, Bounds.BoxExtent.Y, Bounds.BoxExtent.Z,
-                MoveAnim ? MoveAnim->GetPlayLength() : -1.f,
-                IdleAnim ? IdleAnim->GetPlayLength() : -1.f,
-                AttackAnim ? AttackAnim->GetPlayLength() : -1.f);
-        }
-        for (UStaticMeshComponent* Part : {BodyMesh, HatMesh, EarLeftMesh, EarRightMesh, EyeLeftMesh, EyeRightMesh})
-        {
-            if (Part)
-            {
-                Part->SetVisibility(false);
-            }
-        }
-        AnimState = EPatrolAnimState::None;
-        UpdateAnimationState();
-        return;
-    }
-
     UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-    UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
-    if (!Sphere || !BaseMat)
+    UMaterialInterface* BaseMaterial = XiaomaMaterials::LoadStylizedBase();
+    if (!Sphere || !BaseMaterial)
     {
         return;
     }
 
-    BodyMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
-    BodyMaterial->SetVectorParameterValue(TEXT("Color"), PatrollerBodyColour);
-    UMaterialInstanceDynamic* HatMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
-    HatMaterial->SetVectorParameterValue(TEXT("Color"), PatrollerHatColour);
-    UMaterialInstanceDynamic* EyeMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
-    EyeMaterial->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.97f, 0.96f, 0.92f));
+    auto MakeMaterial = [this, BaseMaterial](FColor Colour, float Roughness = 0.78f)
+    {
+        UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+        Material->SetVectorParameterValue(TEXT("Color"), FLinearColor(Colour));
+        Material->SetScalarParameterValue(TEXT("RoughnessBase"), Roughness);
+        Material->SetScalarParameterValue(TEXT("SpecularBase"), 0.18f);
+        return Material;
+    };
 
-    // 圆滚滚的身体：直径约 55cm，底部离地 5cm
-    BodyMesh->SetStaticMesh(Sphere);
-    BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, 32.f));
-    BodyMesh->SetRelativeScale3D(FVector(0.56f, 0.56f, 0.50f));
-    BodyMesh->SetMaterial(0, BodyMaterial);
-    BodyMesh->SetCastShadow(true);
+    UMaterialInterface* Fur = MakeMaterial(FColor(159, 116, 151));
+    UMaterialInterface* Paw = MakeMaterial(FColor(122, 79, 115));
+    UMaterialInterface* Cream = MakeMaterial(FColor(247, 217, 182));
+    UMaterialInterface* Eyes = MakeMaterial(FColor(52, 32, 48), 0.38f);
+    UMaterialInterface* Leaf = MakeMaterial(FColor(140, 153, 89));
 
-    // 小尖帽
-    HatMesh->SetStaticMesh(Sphere);
-    HatMesh->SetRelativeLocation(FVector(0.f, 0.f, 58.f));
-    HatMesh->SetRelativeScale3D(FVector(0.20f, 0.20f, 0.24f));
-    HatMesh->SetMaterial(0, HatMaterial);
+    auto AddPart = [&](USceneComponent* Parent, FVector Position, FVector Size, UMaterialInterface* Material,
+        FRotator Rotation = FRotator::ZeroRotator, bool bShadow = false)
+    {
+        UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+        Part->SetupAttachment(Parent);
+        Part->SetStaticMesh(Sphere);
+        Part->SetRelativeLocation(Position);
+        Part->SetRelativeRotation(Rotation);
+        Part->SetRelativeScale3D(Size * 0.01f);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetCastShadow(bShadow);
+        Part->SetMaterial(0, Material);
+        AddInstanceComponent(Part);
+        Part->RegisterComponent();
+        return Part;
+    };
 
-    // 两只尖耳朵
-    for (UStaticMeshComponent* Ear : {EarLeftMesh, EarRightMesh})
-    {
-        Ear->SetStaticMesh(Sphere);
-        Ear->SetRelativeScale3D(FVector(0.11f, 0.11f, 0.17f));
-        Ear->SetMaterial(0, HatMaterial);
-        Ear->SetRelativeRotation(FRotator(0.f, 0.f, 22.f));
-    }
-    if (EarLeftMesh)
-    {
-        EarLeftMesh->SetRelativeLocation(FVector(-15.f, 0.f, 50.f));
-    }
-    if (EarRightMesh)
-    {
-        EarRightMesh->SetRelativeLocation(FVector(15.f, 0.f, 50.f));
-    }
+    // A rounded woodland sprite with a light muzzle and a leaf tuft readable from above.
+    AddPart(FaceRoot, FVector(0.f, 0.f, 27.f), FVector(38.f, 41.f, 40.f), Fur, FRotator::ZeroRotator, true);
+    AddPart(FaceRoot, FVector(1.f, 0.f, 41.f), FVector(42.f, 46.f, 32.f), Fur, FRotator::ZeroRotator, true);
+    AddPart(FaceRoot, FVector(19.f, 0.f, 34.f), FVector(14.f, 26.f, 13.f), Cream);
+    AddPart(FaceRoot, FVector(25.f, 0.f, 37.f), FVector(7.f, 9.f, 5.f), Paw);
+    AddPart(FaceRoot, FVector(-1.f, -1.f, 56.f), FVector(23.f, 9.f, 5.f), Leaf, FRotator(20.f, 28.f, 0.f));
+    AddPart(FaceRoot, FVector(-4.f, 4.f, 57.f), FVector(18.f, 8.f, 4.f), Leaf, FRotator(24.f, -28.f, 0.f));
 
-    // 眼睛朝 +X（UpdateTransform 会把整只转向移动方向）
-    for (UStaticMeshComponent* Eye : {EyeLeftMesh, EyeRightMesh})
+    for (int32 Side = 0; Side < 2; ++Side)
     {
-        Eye->SetStaticMesh(Sphere);
-        Eye->SetRelativeScale3D(FVector(0.10f, 0.10f, 0.10f));
-        Eye->SetMaterial(0, EyeMaterial);
-    }
-    if (EyeLeftMesh)
-    {
-        EyeLeftMesh->SetRelativeLocation(FVector(25.f, -11.f, 40.f));
-    }
-    if (EyeRightMesh)
-    {
-        EyeRightMesh->SetRelativeLocation(FVector(25.f, 11.f, 40.f));
+        const float Sign = Side == 0 ? -1.f : 1.f;
+        AddPart(FaceRoot, FVector(-1.f, Sign * 20.f, 48.f), FVector(15.f, 12.f, 24.f), Fur,
+            FRotator(0.f, 0.f, -Sign * 28.f), true);
+        AddPart(FaceRoot, FVector(4.f, Sign * 22.f, 51.f), FVector(6.f, 7.f, 13.f), Cream,
+            FRotator(0.f, 0.f, -Sign * 28.f));
+        AddPart(FaceRoot, FVector(17.f, Sign * 10.f, 43.f), FVector(11.f, 9.f, 10.f), Eyes);
+        AddPart(FaceRoot, FVector(21.f, Sign * 9.f, 46.f), FVector(3.f, 3.f, 3.f), Cream);
+        Feet[Side] = AddPart(SceneRoot, FVector(5.f, Sign * 12.f, PatrollerSoleZ + 5.f),
+            FVector(21.f, 16.f, 10.f), Paw, FRotator::ZeroRotator, true);
     }
 }
 
@@ -231,46 +136,32 @@ void AXiaomaPatroller::ResetToStart()
     MoveDirection = 1;
     HitCooldown = 0.f;
     AttackAnimRemaining = 0.f;
+    StepPhase = 0.f;
     RecomputeBounds();
     UpdateTransform();
-    UpdateAnimationState();
+    UpdateVisualPose(0.f);
 }
 
-void AXiaomaPatroller::UpdateAnimationState()
+void AXiaomaPatroller::UpdateVisualPose(float DeltaSeconds)
 {
-    if (!ImpMesh)
+    const bool bMoving = bPatrolEnabled && !bStalled;
+    if (bMoving)
     {
-        return;
+        StepPhase = FMath::Fmod(StepPhase + DeltaSeconds * Def.Speed * 16.f, 2.f * PI);
     }
-    EPatrolAnimState Desired = EPatrolAnimState::Idle;
-    if (AttackAnimRemaining > 0.f && AttackAnim)
+    const float Stride = bMoving ? FMath::Sin(StepPhase) : 0.f;
+    const float Pounce = FMath::Sin(PI * AttackAnimRemaining / PatrollerAttackSeconds);
+    FaceRoot->SetRelativeLocation(FVector(4.f * Pounce, 0.f, 1.8f * FMath::Abs(Stride)));
+    FaceRoot->SetRelativeRotation(FRotator(-9.f * Pounce, 0.f, 5.f * Stride));
+    for (int32 Side = 0; Side < 2; ++Side)
     {
-        Desired = EPatrolAnimState::Attack;
-    }
-    else if (bPatrolEnabled && !bStalled && MoveAnim)
-    {
-        Desired = EPatrolAnimState::Move;
-    }
-
-    if (Desired == AnimState)
-    {
-        return;
-    }
-    AnimState = Desired;
-    if (Desired == EPatrolAnimState::Attack && AttackAnim)
-    {
-        ImpMesh->PlayAnimation(AttackAnim, false);
-        ImpMesh->SetPlayRate(1.25f);
-    }
-    else if (Desired == EPatrolAnimState::Move && MoveAnim)
-    {
-        ImpMesh->PlayAnimation(MoveAnim, true);
-        ImpMesh->SetPlayRate(FMath::Clamp(Def.Speed / 1.15f, 0.75f, 1.9f));
-    }
-    else if (IdleAnim)
-    {
-        ImpMesh->PlayAnimation(IdleAnim, true);
-        ImpMesh->SetPlayRate(1.0f);
+        if (Feet[Side])
+        {
+            const float Sign = Side == 0 ? -1.f : 1.f;
+            const float Swing = Sign * Stride;
+            Feet[Side]->SetRelativeLocation(FVector(5.f + 7.f * Swing, Sign * 12.f,
+                PatrollerSoleZ + 5.f + 4.f * FMath::Max(0.f, Swing)));
+        }
     }
 }
 
@@ -415,7 +306,7 @@ void AXiaomaPatroller::Tick(float DeltaSeconds)
         Advance(DeltaSeconds);
         UpdateTransform();
     }
-    UpdateAnimationState();
+    UpdateVisualPose(DeltaSeconds);
     CheckHerdsmanHit();
 }
 
@@ -430,8 +321,8 @@ void AXiaomaPatroller::CheckHerdsmanHit()
         return;
     }
     HitCooldown = HitCooldownSeconds;
-    AttackAnimRemaining = AttackAnim ? FMath::Min(AttackAnim->GetPlayLength() / 1.25f, 0.85f) : 0.65f;
-    UpdateAnimationState();
+    AttackAnimRemaining = PatrollerAttackSeconds;
+    UpdateVisualPose(0.f);
     AXiaomaParticleBurst::SpawnBurst(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 45.f),
         FLinearColor(0.75f, 0.14f, 0.28f), 20, 0.14f, 220.f, 240.f, 520.f, 0.55f);
     OnHitHerdsman.ExecuteIfBound(this);
@@ -467,7 +358,7 @@ void AXiaomaPatroller::OnBoardChanged(const FXiaomaLevel& Level, const TArray<ui
     BoardCells = Cells;
     RecomputeBounds();
     UpdateTransform();
-    UpdateAnimationState();
+    UpdateVisualPose(0.f);
 }
 
 void AXiaomaPatroller::LoadState(const TArray<uint8>& In)

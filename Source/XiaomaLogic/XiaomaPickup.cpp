@@ -48,9 +48,43 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     UMaterialInstanceDynamic* BodyMat = UMaterialInstanceDynamic::Create(BaseMat, this);
     UMaterialInstanceDynamic* AccentMat = UMaterialInstanceDynamic::Create(BaseMat, this);
 
-    BaseHoverZ = 28.f;
+    BaseHoverZ = 24.f;
+    HoverOffset = FVector2D::ZeroVector;
+    AccentMesh->SetVisibility(true);
+    BodyMesh->EmptyOverrideMaterials();
     BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
     BodyMesh->SetRelativeRotation(FRotator::ZeroRotator);
+
+    auto PlaceModel = [&](UStaticMesh* Mesh, float LongestSide, FRotator Rotation)
+    {
+        const FBox Bounds = Mesh->GetBounds().GetBox().TransformBy(FTransform(Rotation));
+        const float Scale = LongestSide / FMath::Max(1.f, Bounds.GetSize().GetMax());
+        const FVector Center = Bounds.GetCenter() * Scale;
+        HoverOffset = FVector2D(-Center.X, -Center.Y);
+        BaseHoverZ = 13.f - Bounds.Min.Z * Scale;
+        BodyMesh->SetStaticMesh(Mesh);
+        BodyMesh->SetRelativeRotation(Rotation);
+        BodyMesh->SetRelativeScale3D(FVector(Scale));
+        BodyMesh->SetRelativeLocation(FVector(HoverOffset, BaseHoverZ));
+        AccentMesh->SetVisibility(false);
+    };
+
+    auto Recolour = [&](UStaticMesh* Model, const TCHAR* SlotHint, FColor Colour)
+    {
+        for (int32 Index = 0; Index < Model->GetStaticMaterials().Num(); ++Index)
+        {
+            const FStaticMaterial& Slot = Model->GetStaticMaterials()[Index];
+            if (Slot.MaterialSlotName.ToString().Contains(SlotHint)
+                || (Slot.MaterialInterface && Slot.MaterialInterface->GetName().Contains(SlotHint)))
+            {
+                UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(BaseMat, this);
+                Material->SetVectorParameterValue(TEXT("Color"), FLinearColor(Colour));
+                Material->SetScalarParameterValue(TEXT("RoughnessBase"), 0.66f);
+                Material->SetScalarParameterValue(TEXT("SpecularBase"), 0.22f);
+                BodyMesh->SetMaterial(Index, Material);
+            }
+        }
+    };
 
     // 统一配置底部柔和径向微光圈，按道具类型着色，提升俯视清晰度
     auto SetupGlowDisc = [this](const FLinearColor& GlowColor, float DiscScale, float Opacity)
@@ -62,7 +96,7 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
         if (Plane && GlowBase)
         {
             GlowDiscMesh->SetStaticMesh(Plane);
-            GlowDiscMesh->SetRelativeLocation(FVector(0.f, 0.f, 1.8f));
+            GlowDiscMesh->SetRelativeLocation(FVector(0.f, 0.f, 9.8f));
             GlowDiscMesh->SetRelativeScale3D(FVector(DiscScale, DiscScale, 1.f));
             UMaterialInstanceDynamic* GlowMat = UMaterialInstanceDynamic::Create(GlowBase, this);
             GlowMat->SetVectorParameterValue(TEXT("Color"), GlowColor);
@@ -74,15 +108,12 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
 
     if (Def.Type == EXiaomaItemType::Apple)
     {
-        SetupGlowDisc(FLinearColor(0.95f, 0.28f, 0.22f, 1.f), 0.72f, 0.52f);
+        SetupGlowDisc(FLinearColor(0.88f, 0.36f, 0.25f), 0.46f, 0.24f);
         if (UStaticMesh* AppleMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/Apple.Apple")))
         {
-            // 苹果放大约 20%（0.65 -> 0.78），圆润红苹果配暖红底光圈
-            BaseHoverZ = 15.f;
-            BodyMesh->SetStaticMesh(AppleMesh);
-            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
-            BodyMesh->SetRelativeScale3D(FVector(0.78f));
-            AccentMesh->SetVisibility(false);
+            PlaceModel(AppleMesh, 35.f, FRotator(9.f, 0.f, 0.f));
+            Recolour(AppleMesh, TEXT("AppleBody"), FColor(221, 104, 93));
+            Recolour(AppleMesh, TEXT("AppleLeaf"), FColor(111, 148, 75));
             return;
         }
         BodyMesh->SetStaticMesh(Sphere);
@@ -96,16 +127,10 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     }
     else if (Def.Type == EXiaomaItemType::Carrot)
     {
-        SetupGlowDisc(FLinearColor(0.98f, 0.56f, 0.16f, 1.f), 0.74f, 0.54f);
+        SetupGlowDisc(FLinearColor(0.94f, 0.66f, 0.30f), 0.50f, 0.24f);
         if (UStaticMesh* CarrotMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Quaternius/Props/Carrot.Carrot")))
         {
-            // 改为 45° 斜向悬浮姿态 + 适度放大，解决俯视像细针的问题
-            BaseHoverZ = 28.f;
-            BodyMesh->SetStaticMesh(CarrotMesh);
-            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
-            BodyMesh->SetRelativeRotation(FRotator(45.f, 0.f, 18.f));
-            BodyMesh->SetRelativeScale3D(FVector(1.55f));
-            AccentMesh->SetVisibility(false);
+            PlaceModel(CarrotMesh, 42.f, FRotator(42.f, 0.f, 12.f));
             return;
         }
         BodyMesh->SetStaticMesh(Cone ? Cone : Sphere);
@@ -120,28 +145,17 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     }
     else if (Def.Type == EXiaomaItemType::Clover)
     {
-        SetupGlowDisc(FLinearColor(0.18f, 0.86f, 0.42f, 1.f), 0.76f, 0.58f);
+        SetupGlowDisc(FLinearColor(0.36f, 0.73f, 0.39f), 0.48f, 0.25f);
         if (UStaticMesh* CloverMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/Clover3D.Clover3D")))
         {
-            // 饱满四瓣心形立体翡翠四叶草，按包围盒归一化到 50cm 宽
-            const FBoxSphereBounds Bounds = CloverMesh->GetBounds();
-            const float RawW = FMath::Max(1.f, FMath::Max(Bounds.BoxExtent.X, Bounds.BoxExtent.Y) * 2.f);
-            const float Scale = 50.f / RawW;
-            BaseHoverZ = 18.f;
-            BodyMesh->SetStaticMesh(CloverMesh);
-            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
-            BodyMesh->SetRelativeRotation(FRotator(16.f, 0.f, 0.f));
-            BodyMesh->SetRelativeScale3D(FVector(Scale));
-            AccentMesh->SetVisibility(false);
+            PlaceModel(CloverMesh, 40.f, FRotator(14.f, 0.f, 0.f));
+            Recolour(CloverMesh, TEXT("CloverJade"), FColor(102, 181, 119));
+            Recolour(CloverMesh, TEXT("CloverStem"), FColor(70, 133, 77));
             return;
         }
         if (UStaticMesh* CloverMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Quaternius/Nature/Clover_1.Clover_1")))
         {
-            BaseHoverZ = 14.f;
-            BodyMesh->SetStaticMesh(CloverMesh);
-            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
-            BodyMesh->SetRelativeScale3D(FVector(0.60f));
-            AccentMesh->SetVisibility(false);
+            PlaceModel(CloverMesh, 38.f, FRotator::ZeroRotator);
             return;
         }
         BodyMesh->SetStaticMesh(Cylinder ? Cylinder : Sphere);
@@ -155,14 +169,11 @@ void AXiaomaPickup::SetupPickup(const FXiaomaItemDef& InDef, const FVector& Worl
     }
     else
     {
-        SetupGlowDisc(FLinearColor(1.0f, 0.84f, 0.28f, 1.f), 0.76f, 0.56f);
+        SetupGlowDisc(FLinearColor(0.96f, 0.80f, 0.43f), 0.48f, 0.26f);
         if (UStaticMesh* StarMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/HintStar.HintStar")))
         {
-            BaseHoverZ = 20.f;
-            BodyMesh->SetStaticMesh(StarMesh);
-            BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BaseHoverZ));
-            BodyMesh->SetRelativeScale3D(FVector(0.88f));
-            AccentMesh->SetVisibility(false);
+            PlaceModel(StarMesh, 35.f, FRotator(11.f, 0.f, 0.f));
+            Recolour(StarMesh, TEXT("HintStarGold"), FColor(247, 205, 115));
             return;
         }
         BodyMesh->SetStaticMesh(Sphere);
@@ -214,7 +225,7 @@ void AXiaomaPickup::Tick(float DeltaSeconds)
         return;
     }
     ElapsedTime += DeltaSeconds;
-    const float BobZ = BaseHoverZ + 5.f * FMath::Sin(ElapsedTime * 3.2f);
-    BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, BobZ));
-    AddActorLocalRotation(FRotator(0.f, 75.f * DeltaSeconds, 0.f));
+    const float BobZ = BaseHoverZ + 3.f * FMath::Sin(ElapsedTime * 2.7f);
+    BodyMesh->SetRelativeLocation(FVector(HoverOffset, BobZ));
+    AddActorLocalRotation(FRotator(0.f, 43.f * DeltaSeconds, 0.f));
 }

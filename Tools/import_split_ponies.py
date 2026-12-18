@@ -1,6 +1,7 @@
 """Import the split pony GLBs produced by create_ponies.py --split in UE 5.5."""
 
 import json
+import struct
 import sys
 from pathlib import Path
 
@@ -43,6 +44,16 @@ def load_mesh(name):
     mesh = unreal.load_asset(f"{DESTINATION}/{name}")
     require(isinstance(mesh, unreal.StaticMesh), f"Expected a static mesh for {name}")
     return mesh
+
+
+def source_triangles(path):
+    with path.open("rb") as source:
+        magic, version, _, json_length, chunk_type = struct.unpack("<4s4I", source.read(20))
+        require((magic, version, chunk_type) == (b"glTF", 2, 0x4E4F534A),
+                f"Invalid glTF header for {path.name}")
+        document = json.loads(source.read(json_length))
+    primitives = [part for mesh in document["meshes"] for part in mesh["primitives"]]
+    return sum(document["accessors"][part["indices"]]["count"] // 3 for part in primitives)
 
 
 def import_split_ponies(reimport=()):
@@ -89,10 +100,12 @@ def import_split_ponies(reimport=()):
         require(unreal.EditorAssetLibrary.save_loaded_asset(mesh), f"Could not save {name}")
         data = report(mesh)
         require(data["triangles"] > 0 and data["materials"], f"Empty mesh {name}")
+        require(data["triangles"] == source_triangles(SOURCE / f"{name}.glb"),
+                f"{name} LOD 0 does not match the generated geometry")
         reports[name] = data
         print("[PONY-SPLIT] " + json.dumps(data))
 
-    neutral = reports["Pony_Face_Neutral"]
+    faces = [reports[f"Pony_Face_{face}"] for face in FACES]
     for color in COLORS:
         original = report(load_mesh(f"Pony_{color}"))
         body, head = (reports[f"Pony_{color}_{part}"] for part in ("Body", "Head"))
@@ -102,13 +115,15 @@ def import_split_ponies(reimport=()):
             for sign, bound in ((-1, min), (1, max)):
                 assembled = bound(body["origin"][axis] + sign * body["extent"][axis],
                                   head["origin"][axis] + sign * head["extent"][axis] + offset,
-                                  neutral["origin"][axis] + sign * neutral["extent"][axis] + offset)
+                                  *(face["origin"][axis] + sign * face["extent"][axis] + offset
+                                    for face in faces))
                 legacy = original["origin"][axis] + sign * original["extent"][axis]
-                require(abs(assembled - legacy) < 0.01,
-                        f"{color} assembled bounds differ on axis {axis}: {assembled} vs {legacy}")
-        require(sum(piece["triangles"] for piece in (body, head, neutral)) == original["triangles"],
-                f"{color} assembled triangle count differs from its original")
-        print(f"[PONY-SPLIT] {color} verified against original bounds and triangle count")
+                require(abs(assembled - legacy) < 5.0,
+                        f"{color} exceeds the 5 cm silhouette tolerance on axis {axis}: {assembled} vs {legacy}")
+        triangle_count = body["triangles"] + head["triangles"] + max(face["triangles"] for face in faces)
+        require(triangle_count <= original["triangles"],
+                f"{color} has {triangle_count} triangles, more than its original full mesh")
+        print(f"[PONY-SPLIT] {color} verified: up to {triangle_count} triangles")
 
 
 if __name__ == "__main__":

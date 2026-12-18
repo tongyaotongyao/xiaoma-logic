@@ -71,6 +71,7 @@ private:
     /** 主角此刻是否正踩在桥格上；为真时一旦离开就塌 */
     bool bHerdsmanOn = false;
     bool bRunsAlongColumns = false;
+    FVector HeroBaseLocation = FVector::ZeroVector;
 
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> BridgeHeroMesh;

@@ -37,7 +37,8 @@ private:
     /** 正在发拾取通知：通知期间状态还是“没捡”，防止重入重复发奖励 */
     bool bCollecting = false;
     float ElapsedTime = 0.f;
-    float BaseHoverZ = 28.f;
+    float BaseHoverZ = 24.f;
+    FVector2D HoverOffset = FVector2D::ZeroVector;
     FXiaomaPickupCollectedDelegate OnCollected;
 
     UPROPERTY()

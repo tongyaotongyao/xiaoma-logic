@@ -1,10 +1,12 @@
 """使用 Blender 4.0 生成高平滑度、细分曲面、精致双色配色的六色风格化 Q 版小马 GLB 模型。"""
 
 import sys
+from math import cos, pi, sin, sqrt
 from pathlib import Path
 
 import bpy
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,6 +106,77 @@ def rounded_limb(name, location, r_bot, r_top, depth, mat, rot=(0, 0, 0), vertic
     return finalize_part(obj, mat, subsurf)
 
 
+def mesh_part(name, vertices, faces, mat):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    return finalize_part(obj, mat, 0)
+
+
+def eye_surface(head):
+    bpy.context.view_layer.update()
+    mesh = head.data
+    mesh.calc_loop_triangles()
+    vertices = [head.matrix_world @ vertex.co for vertex in mesh.vertices]
+    return BVHTree.FromPolygons(vertices, [triangle.vertices for triangle in mesh.loop_triangles],
+                                all_triangles=True)
+
+
+def face_point(surface, angle, z, lift):
+    # The two sides use mirrored angles on the subdivided head.
+    outward = Vector((sin(angle), -cos(angle), 0))
+    center = Vector((0, -0.54, z))
+    hit, _, _, _ = surface.ray_cast(center + outward, -outward, 1.0)
+    if hit is None:
+        raise ValueError(f"No head surface at angle {angle:.3f}, height {z:.3f}")
+    return hit + outward * lift
+
+
+def face_patch(name, surface, center, size, relief, mat, segments, rings):
+    angle, z = center
+    width, height = size
+    vertices = [face_point(surface, angle, z, relief(angle, z))]
+    faces = [(0, 1 + index, 1 + (index + 1) % segments) for index in range(segments)]
+    for ring in range(1, rings + 1):
+        for index in range(segments):
+            around = 2 * pi * index / segments
+            theta = angle + width * ring / rings * cos(around)
+            height_at_vertex = z + height * ring / rings * sin(around)
+            vertices.append(face_point(surface, theta, height_at_vertex, relief(theta, height_at_vertex)))
+        if ring > 1:
+            for index in range(segments):
+                inner = 1 + (ring - 2) * segments + index
+                next_inner = 1 + (ring - 2) * segments + (index + 1) % segments
+                faces.append((inner, inner + segments, next_inner + segments, next_inner))
+    return mesh_part(name, vertices, faces, mat)
+
+
+def oval_relief(center, size, rim, dome, under=None):
+    def lift(angle, z):
+        u = (angle - center[0]) / size[0]
+        v = (z - center[1]) / size[1]
+        base = under(angle, z) if under is not None else 0.0
+        return base + rim + dome * max(0.0, 1.0 - u * u - v * v)
+    return lift
+
+
+def open_eye(surface, side, white, dark):
+    # Move the eyes up and towards the cheeks to clear the older muzzle in profile.
+    white_center, white_size = (side * 0.880, 1.275), (0.335, 0.108)
+    pupil_center, pupil_size = (side * 0.847, 1.272), (0.226, 0.081)
+    glint_center, glint_size = (side * 0.795, 1.305), (0.050, 0.020)
+    white_relief = oval_relief(white_center, white_size, 0.0028, 0.009)
+    pupil_relief = oval_relief(pupil_center, pupil_size, 0.0025, 0.005, white_relief)
+    glint_relief = oval_relief(glint_center, glint_size, 0.0020, 0.002, pupil_relief)
+    return [
+        face_patch("EyeWhite", surface, white_center, white_size, white_relief, white, 24, 6),
+        face_patch("Pupil", surface, pupil_center, pupil_size, pupil_relief, dark, 22, 5),
+        face_patch("Sparkle", surface, glint_center, glint_size, glint_relief, white, 14, 3),
+    ]
+
+
 def build(name, scheme, split=False):
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
@@ -144,7 +217,8 @@ def build(name, scheme, split=False):
     parts.append(sphere("SaddleTrim", (0, 0.06, 0.82), (0.405, 0.345, 0.16), trim))
 
     # 4. Q版圆润头部 + 奶油口鼻 + 可爱腮红
-    parts.append(sphere("Head", (0, -0.54, 1.20), (0.36, 0.33, 0.34), coat))
+    head_shell = sphere("Head", (0, -0.54, 1.20), (0.36, 0.33, 0.34), coat)
+    parts.append(head_shell)
     parts.append(sphere("Muzzle", (0, -0.83, 1.07), (0.25, 0.19, 0.165), muzzle))
     for sx in (-1, 1):
         parts.append(sphere("Blush", (sx * 0.25, -0.76, 1.11), (0.085, 0.045, 0.055), blush, segments=18, rings=12, subsurf=1))
@@ -160,9 +234,10 @@ def build(name, scheme, split=False):
         x = sx * 0.23
         parts.append(rounded_limb("EarOuter", (x, -0.50, 1.50), 0.115, 0.032, 0.28, coat, rot=(-0.12, sx * 0.18, 0)))
         parts.append(rounded_limb("EarInner", (x * 0.96, -0.535, 1.49), 0.072, 0.018, 0.21, muzzle, rot=(-0.12, sx * 0.18, 0)))
-        parts.append(sphere("EyeWhite", (x * 1.14, -0.80, 1.24), (0.086, 0.042, 0.105), white, segments=20, rings=14, subsurf=1))
-        parts.append(sphere("Pupil", (x * 1.15, -0.835, 1.24), (0.050, 0.028, 0.072), dark, segments=18, rings=12, subsurf=1))
-        parts.append(sphere("Sparkle", (x * 1.15 - 0.018, -0.858, 1.275), (0.018, 0.014, 0.022), white, segments=14, rings=10, subsurf=0))
+        if not split:
+            parts.append(sphere("EyeWhite", (x * 1.14, -0.80, 1.24), (0.086, 0.042, 0.105), white, segments=20, rings=14, subsurf=1))
+            parts.append(sphere("Pupil", (x * 1.15, -0.835, 1.24), (0.050, 0.028, 0.072), dark, segments=18, rings=12, subsurf=1))
+            parts.append(sphere("Sparkle", (x * 1.15 - 0.018, -0.858, 1.275), (0.018, 0.014, 0.022), white, segments=14, rings=10, subsurf=0))
 
     # 7. 多簇波浪状蓬松鬃毛（刘海 + 颈背鬃毛）
     mane_clusters = [
@@ -187,7 +262,7 @@ def build(name, scheme, split=False):
         parts.append(sphere(f"Tail_{idx}", loc, scl, mane, rot=rot))
 
     if split:
-        export_split(name, parts, dark)
+        export_split(name, parts, head_shell, white, dark)
         return
 
     piece = join_parts(parts)
@@ -256,17 +331,41 @@ def expression_line(name, points, radius, mat):
     return obj
 
 
-def expression_parts(dark, cloud):
+def eyelid_ribbon(name, surface, start, end, height, radius, mat):
+    # A surface ribbon gives the lid rounded ends without a tube
+    # projecting away from the cheek in profile.
+    steps = 24
+    vertices = [face_point(surface, start, height(0.0), 0.003)]
+    for step in range(1, steps):
+        t = step / steps
+        angle = start + (end - start) * t
+        width = radius * sqrt(min(1.0, t * 10, (1.0 - t) * 10))
+        for edge in (-1, 0, 1):
+            vertices.append(face_point(surface, angle, height(t) + edge * width, 0.003 + (1 - abs(edge)) * 0.004))
+    vertices.append(face_point(surface, end, height(1.0), 0.003))
+    faces = [(0, 1, 2), (0, 2, 3)]
+    for step in range(steps - 2):
+        for edge in range(2):
+            low = 1 + 3 * step + edge
+            faces.append((low, low + 3, low + 4, low + 1))
+    last = len(vertices) - 4
+    faces += [(last, last + 3, last + 1), (last + 1, last + 3, last + 2)]
+    if end < start:
+        faces = [face[::-1] for face in faces]
+    return mesh_part(name, vertices, faces, mat)
+
+
+def expression_parts(dark, cloud, surface):
     parts = []
-    eye_depths = (-0.825, -0.795, -0.757, -0.704) if cloud else (-0.825, -0.791, -0.749, -0.695)
-    height = 1.225 if cloud else 1.255
+    inner, outer = (0.64, 1.185) if cloud else (0.56, 1.25)
+    height, rise = (1.203, 0.038) if cloud else (1.230, 0.049)
+
+    def eyelid(t):
+        return height + rise * sin(pi * t) + 0.014 * t
+
     for side in (-1, 1):
-        parts.append(expression_line("ClosedEye", [
-            (side * 0.170, eye_depths[0], height - 0.024),
-            (side * 0.215, eye_depths[1], height + 0.009),
-            (side * 0.260, eye_depths[2], height + 0.016),
-            (side * 0.302, eye_depths[3], height + 0.003),
-        ], 0.014, dark))
+        parts.append(eyelid_ribbon("ClosedEye", surface, side * inner, side * outer,
+                                   eyelid, 0.0144 if cloud else 0.0145, dark))
     width = 0.115 if cloud else 0.150
     corner_depth, side_depth, center_depth = (-0.995, -1.003, -1.005) if cloud else (-0.978, -1.000, -0.998)
     parts.append(expression_line("Smile", [
@@ -279,15 +378,13 @@ def expression_parts(dark, cloud):
     return parts
 
 
-def export_split(name, parts, dark):
+def export_split(name, parts, head_shell, white, dark):
     ground = Vector((0.0, 0.0, minimum_z(parts)))
     head_origin = ground + HEAD_PIVOT
-    body, head, neutral = [], [], []
+    body, head = [], []
     for part in parts:
         role = part.name.split(".")[0]
-        if role in {"EyeWhite", "Pupil", "Sparkle"}:
-            neutral.append(part)
-        elif role in {"Head", "Muzzle", "Blush", "EarOuter", "EarInner"} or (
+        if role in {"Head", "Muzzle", "Blush", "EarOuter", "EarInner"} or (
             role.startswith("Mane_") and role != "Mane_5"
         ):
             head.append(part)
@@ -296,9 +393,11 @@ def export_split(name, parts, dark):
 
     # All colours have the same eyes and head proportions.
     if name == next(iter(PALETTE)):
+        surface = eye_surface(head_shell)
+        neutral = [part for side in (-1, 1) for part in open_eye(surface, side, white, dark)]
         export_part(neutral, "Pony_Face_Neutral", head_origin)
-        export_part(expression_parts(dark, cloud=True), "Pony_Face_Cloud", head_origin)
-        export_part(expression_parts(dark, cloud=False), "Pony_Face_Happy", head_origin)
+        export_part(expression_parts(dark, True, surface), "Pony_Face_Cloud", head_origin)
+        export_part(expression_parts(dark, False, surface), "Pony_Face_Happy", head_origin)
     export_part(head, f"Pony_{name}_Head", head_origin)
     export_part(body, f"Pony_{name}_Body", ground)
 

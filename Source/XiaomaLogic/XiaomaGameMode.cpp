@@ -22,6 +22,7 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/PostProcessVolume.h"
 #include "GameFramework/GameUserSettings.h"
 #include "HAL/PlatformTime.h"
@@ -44,8 +45,29 @@ const FVector OverviewCamPos(280.f, -1350.f, 1780.f);
 const FVector OverviewCamFocus(280.f, 640.f, 110.f);
 /** 走格子触发的存盘最小间隔：玩家连续跑动时最多每两秒写一次盘 */
 constexpr double RoundSaveIntervalSeconds = 2.0;
-constexpr float MusicGain = 0.52f;
-constexpr float AmbientGain = 0.09f;
+constexpr float MusicGain = 0.42f;
+constexpr float AmbientGain = 0.07f;
+constexpr float EffectsGain = 0.68f;
+constexpr float MusicCutoffHz = 3400.f;
+constexpr float AmbientCutoffHz = 2800.f;
+constexpr float EffectsCutoffHz = 2500.f;
+constexpr float PastureBloomMedium = 0.34f;
+constexpr float PastureBloomHigh = 0.52f;
+
+UAudioComponent* PlaySoftSound2D(const UObject* Context, USoundBase* Sound, float Gain,
+    float Pitch, float CutoffHz, bool bAutoDestroy)
+{
+    UAudioComponent* Audio = UGameplayStatics::CreateSound2D(
+        Context, Sound, Gain, Pitch, 0.f, nullptr, false, bAutoDestroy);
+    if (Audio)
+    {
+        // Play copies these settings into the active voice, including its first sample.
+        Audio->LowPassFilterFrequency = CutoffHz;
+        Audio->bEnableLowPassFilter = true;
+        Audio->Play();
+    }
+    return Audio;
+}
 
 /** 注入《史莱姆牧场》风格的明亮午后后处理与柔光远景雾 */
 APostProcessVolume* ApplyStylizedAtmosphere(UWorld* World)
@@ -58,22 +80,27 @@ APostProcessVolume* ApplyStylizedAtmosphere(UWorld* World)
     if (PPV)
     {
         PPV->bUnbound = true;
+        PPV->Priority = 10.f;
         PPV->Settings.bOverride_BloomIntensity = true;
-        PPV->Settings.BloomIntensity = 0.35f;
+        PPV->Settings.BloomIntensity = PastureBloomHigh;
         PPV->Settings.bOverride_BloomThreshold = true;
-        PPV->Settings.BloomThreshold = 0.90f;
+        PPV->Settings.BloomThreshold = 0.68f;
         PPV->Settings.bOverride_ColorSaturation = true;
-        PPV->Settings.ColorSaturation = FVector4(1.08f, 1.08f, 1.08f, 1.0f);
+        PPV->Settings.ColorSaturation = FVector4(1.01f, 1.01f, 1.01f, 1.0f);
         PPV->Settings.bOverride_ColorContrast = true;
-        PPV->Settings.ColorContrast = FVector4(0.95f, 0.95f, 0.95f, 1.0f);
+        PPV->Settings.ColorContrast = FVector4(0.98f, 0.98f, 0.98f, 1.0f);
         PPV->Settings.bOverride_ColorGainShadows = true;
-        PPV->Settings.ColorGainShadows = FVector4(1.06f, 1.08f, 1.10f, 1.0f);
+        PPV->Settings.ColorGainShadows = FVector4(1.06f, 1.035f, 1.00f, 1.0f);
+        PPV->Settings.bOverride_ColorGainMidtones = true;
+        PPV->Settings.ColorGainMidtones = FVector4(1.055f, 1.018f, 0.96f, 1.0f);
+        PPV->Settings.bOverride_ColorGainHighlights = true;
+        PPV->Settings.ColorGainHighlights = FVector4(1.06f, 1.02f, 0.92f, 1.0f);
         PPV->Settings.bOverride_VignetteIntensity = true;
-        PPV->Settings.VignetteIntensity = 0.16f;
+        PPV->Settings.VignetteIntensity = 0.22f;
         PPV->Settings.bOverride_DepthOfFieldFocalDistance = true;
         PPV->Settings.DepthOfFieldFocalDistance = 1560.f;
         PPV->Settings.bOverride_DepthOfFieldFstop = true;
-        PPV->Settings.DepthOfFieldFstop = 4.2f;
+        PPV->Settings.DepthOfFieldFstop = 7.1f;
         PPV->Settings.bOverride_AutoExposureMinBrightness = true;
         PPV->Settings.AutoExposureMinBrightness = 0.95f;
         PPV->Settings.bOverride_AutoExposureMaxBrightness = true;
@@ -83,8 +110,12 @@ APostProcessVolume* ApplyStylizedAtmosphere(UWorld* World)
     {
         if (UExponentialHeightFogComponent* FogComp = Fog->GetComponent())
         {
-            FogComp->SetFogDensity(0.0018f);
-            FogComp->SetFogInscatteringColor(FLinearColor(0.76f, 0.90f, 0.96f, 1.0f));
+            // Ease the haze in behind the near edge and cap its opacity over the board.
+            FogComp->SetStartDistance(1700.f);
+            FogComp->SetFogDensity(0.0065f);
+            FogComp->SetFogMaxOpacity(0.065f);
+            FogComp->SetFogHeightFalloff(0.10f);
+            FogComp->SetFogInscatteringColor(FLinearColor(0.96f, 0.83f, 0.63f));
         }
     }
     return PPV;
@@ -151,7 +182,13 @@ void AXiaomaGameMode::BeginPlay()
         (OverviewCamFocus - OverviewCamPos).Rotation());
     if (OverviewCamera)
     {
-        OverviewCamera->GetCameraComponent()->SetFieldOfView(62.f);
+        UCameraComponent* Camera = OverviewCamera->GetCameraComponent();
+        Camera->SetFieldOfView(62.f);
+        // The overview sits farther back. Focus on the board instead of the normal camera's plane.
+        Camera->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
+        Camera->PostProcessSettings.DepthOfFieldFocalDistance = FVector::DotProduct(
+            FVector(280.f, 280.f, 0.f) - OverviewCamPos, OverviewCamera->GetActorForwardVector());
+        Camera->PostProcessBlendWeight = 1.f;
     }
 
     Herdsman = GetWorld()->SpawnActor<AXiaomaHerdsman>(AXiaomaHerdsman::StaticClass());
@@ -184,7 +221,7 @@ void AXiaomaGameMode::BeginPlay()
     {
         FParse::Value(FCommandLine::Get(), TEXT("BenchFrames="), BenchTargetFrames);
         BenchTargetFrames = FMath::Clamp(BenchTargetFrames, 30, 600);
-        BenchWarmupFrames = 30;
+        BenchWarmupFrames = 150;
         BenchFrameTimes.Reset();
     }
     if (Controller)
@@ -193,8 +230,6 @@ void AXiaomaGameMode::BeginPlay()
         if (GameWidget)
         {
             GameWidget->SetGame(this);
-            GameWidget->Refresh();
-            GameWidget->AddToViewport();
         }
         SummonWheel = CreateWidget<UXiaomaSummonWheel>(Controller, UXiaomaSummonWheel::StaticClass());
         if (SummonWheel)
@@ -232,6 +267,7 @@ void AXiaomaGameMode::BeginPlay()
                 }
                 if (Herdsman)
                 {
+                    Herdsman->PlaySummonAnim();
                     AXiaomaParticleBurst::SpawnFootstepDust(GetWorld(), Herdsman->GetActorLocation() - FVector(0.f, 0.f, 40.f));
                 }
             }, 1.15f, false);
@@ -308,6 +344,11 @@ void AXiaomaGameMode::BeginPlay()
                 FPlatformMisc::RequestExit(false);
             }, ShotDelay + 1.0f, false);
         }
+    }
+    if (GameWidget)
+    {
+        // Present the menu after its board preview and camera are initialized.
+        GameWidget->AddToViewport();
     }
 }
 
@@ -481,14 +522,14 @@ void AXiaomaGameMode::StartBackgroundAudio()
     {
         if (USoundBase* Bgm = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/BGM_Pastoral.BGM_Pastoral")))
         {
-            BgmAudioComp = UGameplayStatics::SpawnSound2D(this, Bgm, MusicGain * GetMusicVolume(), 1.0f, 0.0f, nullptr, false, false);
+            BgmAudioComp = PlaySoftSound2D(this, Bgm, MusicGain * GetMusicVolume(), 1.f, MusicCutoffHz, false);
         }
     }
     if (!AmbientAudioComp)
     {
         if (USoundBase* Amb = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/AMB_MeadowBreeze.AMB_MeadowBreeze")))
         {
-            AmbientAudioComp = UGameplayStatics::SpawnSound2D(this, Amb, AmbientGain * GetAmbientVolume(), 1.0f, 0.0f, nullptr, false, false);
+            AmbientAudioComp = PlaySoftSound2D(this, Amb, AmbientGain * GetAmbientVolume(), 1.f, AmbientCutoffHz, false);
         }
     }
 }
@@ -527,8 +568,8 @@ void AXiaomaGameMode::PlaySFX(const TCHAR* AssetName, bool bRandomPitch)
     const FString Path = FString::Printf(TEXT("/Game/Audio/%s.%s"), AssetName, AssetName);
     if (USoundBase* Sfx = LoadObject<USoundBase>(nullptr, *Path))
     {
-        const float Pitch = bRandomPitch ? FMath::FRandRange(0.92f, 1.08f) : 1.0f;
-        UGameplayStatics::PlaySound2D(this, Sfx, GetSfxVolume(), Pitch);
+        const float Pitch = bRandomPitch ? FMath::FRandRange(0.90f, 0.98f) : 0.96f;
+        PlaySoftSound2D(this, Sfx, EffectsGain * GetSfxVolume(), Pitch, EffectsCutoffHz, true);
     }
 }
 
@@ -753,6 +794,13 @@ void AXiaomaGameMode::SetScreen(EXiaomaScreen NewScreen)
         Board->BuildBoard(Preview);
         Board->RefreshBoard(Preview, PreviewCells);
         Board->SetHighlightedCell(INDEX_NONE);
+        float SurfaceZ = 0.f;
+        int32 ReadyCells = 0;
+        for (int32 Cell = 0; Cell < FXiaomaPuzzle::CellCount; ++Cell)
+        {
+            ReadyCells += Board->TryGetSettledCellSurfaceZ(Cell, SurfaceZ) ? 1 : 0;
+        }
+        UE_LOG(LogTemp, Display, TEXT("Menu board ready: %d/%d cells"), ReadyCells, FXiaomaPuzzle::CellCount);
     }
     if (GameWidget)
     {
@@ -814,16 +862,13 @@ void AXiaomaGameMode::ApplyQualityPreset(int32 Preset)
 {
     const int32 Clamped = FMath::Clamp(Preset, 0, 2);
     ActiveQualityPreset = Clamped;
-    if (MeadowDresser)
-    {
-        MeadowDresser->ApplyQualityPreset(Clamped);
-    }
     if (StylizedPPV)
     {
         const bool bLow = (Clamped == 0);
         StylizedPPV->Settings.bOverride_BloomIntensity = !bLow;
-        StylizedPPV->Settings.BloomIntensity = bLow ? 0.f : 0.35f;
-        StylizedPPV->Settings.bOverride_DepthOfFieldFstop = (Clamped == 2);
+        StylizedPPV->Settings.BloomIntensity = bLow ? 0.f
+            : (Clamped == 1 ? PastureBloomMedium : PastureBloomHigh);
+        StylizedPPV->Settings.bOverride_DepthOfFieldFstop = !bLow;
     }
     if (UWorld* World = GetWorld())
     {
@@ -835,9 +880,10 @@ void AXiaomaGameMode::ApplyQualityPreset(int32 Preset)
                 GEngine->Exec(World, TEXT("sg.PostProcessQuality 0"));
                 GEngine->Exec(World, TEXT("sg.EffectsQuality 0"));
                 GEngine->Exec(World, TEXT("sg.AntiAliasingQuality 0"));
+                GEngine->Exec(World, TEXT("r.AntiAliasingMethod 2"));
                 GEngine->Exec(World, TEXT("r.BloomQuality 0"));
                 GEngine->Exec(World, TEXT("r.DepthOfFieldQuality 0"));
-                GEngine->Exec(World, TEXT("r.ScreenPercentage 85"));
+                GEngine->Exec(World, TEXT("r.ScreenPercentage 75"));
             }
             else if (Clamped == 1)
             {
@@ -845,6 +891,7 @@ void AXiaomaGameMode::ApplyQualityPreset(int32 Preset)
                 GEngine->Exec(World, TEXT("sg.PostProcessQuality 1"));
                 GEngine->Exec(World, TEXT("sg.EffectsQuality 1"));
                 GEngine->Exec(World, TEXT("sg.AntiAliasingQuality 1"));
+                GEngine->Exec(World, TEXT("r.AntiAliasingMethod 2"));
                 GEngine->Exec(World, TEXT("r.BloomQuality 3"));
                 GEngine->Exec(World, TEXT("r.DepthOfFieldQuality 1"));
                 GEngine->Exec(World, TEXT("r.ScreenPercentage 100"));
@@ -855,6 +902,7 @@ void AXiaomaGameMode::ApplyQualityPreset(int32 Preset)
                 GEngine->Exec(World, TEXT("sg.PostProcessQuality 3"));
                 GEngine->Exec(World, TEXT("sg.EffectsQuality 2"));
                 GEngine->Exec(World, TEXT("sg.AntiAliasingQuality 2"));
+                GEngine->Exec(World, TEXT("r.AntiAliasingMethod 4"));
                 GEngine->Exec(World, TEXT("r.BloomQuality 5"));
                 GEngine->Exec(World, TEXT("r.DepthOfFieldQuality 2"));
                 GEngine->Exec(World, TEXT("r.ScreenPercentage 100"));
@@ -889,9 +937,11 @@ void AXiaomaGameMode::Tick(float DeltaSeconds)
         Sorted.Sort();
         const int32 P99Idx = FMath::Clamp(FMath::FloorToInt(Sorted.Num() * 0.99f), 0, Sorted.Num() - 1);
         const double P99Ms = Sorted[P99Idx] * 1000.0;
+        const FIntPoint ViewportSize = GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport
+            ? GEngine->GameViewport->Viewport->GetSizeXY() : FIntPoint::ZeroValue;
         const FString Summary = FString::Printf(
-            TEXT("Quality=%d Frames=%d AvgFPS=%.2f AvgFrameMs=%.2f P99FrameMs=%.2f\n"),
-            ActiveQualityPreset, BenchFrameTimes.Num(), AvgFps, AvgMs, P99Ms);
+            TEXT("Quality=%d Viewport=%dx%d Frames=%d AvgFPS=%.2f AvgFrameMs=%.2f P99FrameMs=%.2f\n"),
+            ActiveQualityPreset, ViewportSize.X, ViewportSize.Y, BenchFrameTimes.Num(), AvgFps, AvgMs, P99Ms);
         FFileHelper::SaveStringToFile(Summary, *BenchOutPath);
         BenchOutPath.Empty();
         FPlatformMisc::RequestExit(false);

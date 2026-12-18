@@ -5,7 +5,7 @@
 1. 基础谜题不变量：六色区形状、每色 3~9 格且四向连通、空开局、720 种列排列穷举下唯一解。
 2. 冒险层：起点、生命、道具、宝箱的位置与类型；障碍类机关是否落在正解格上；
    从起点出发的可达性（广度优先搜索，冰面按"踩上去就滑"的语义展开）；
-   以及按“走遍 6 个正解格的最短步数 × 1.3 向上取整”算出的标准步数 par。
+   标准步数 par 为走遍必经格的最短步数 × 1.3 后向上取整，再加 90 步。
 
 用法：
     python Tools/validate_adventure.py                 只报告，不改文件
@@ -30,6 +30,7 @@ from pathlib import Path
 SIZE = 6
 CELL_COUNT = SIZE * SIZE
 PAR_FACTOR = 1.3
+PAR_EXTRA_STEPS = 90
 
 ROOT = Path(__file__).resolve().parents[1]
 LEVELS_PATH = ROOT / "Content" / "Levels" / "levels.json"
@@ -904,7 +905,7 @@ def min_steps(start, targets, walkable, ice=frozenset(), bridges=frozenset(), ga
 
 
 def par_from(minimum):
-    return int(math.ceil(minimum * PAR_FACTOR))
+    return math.ceil(minimum * PAR_FACTOR) + PAR_EXTRA_STEPS
 
 
 def box_push_states(start, boxes, walkable, box_blockers):
@@ -1223,7 +1224,7 @@ def validate(data, verbose=True):
 
             # 三星的第三颗星是「集齐本关宝箱」，所以标准路线也必须把宝箱谜题里
             # 必须踩到的格子算进去；同时把本关教学告示石碑格一并纳入，确保玩家
-            # 读教学石碑、开宝箱并略微绕路时都能合理拿到三星（再乘 1.3 倍宽松系数）。
+            # 读教学石碑、开宝箱及绕路时也有足够的步数。
             stele_targets = [stele["cell"] for stele in (adv.get("steles") or [])]
             puzzle_targets = list(targets) + chest_route_cells(adv.get("chests_raw")) + stele_targets
             if not missing:
@@ -1231,7 +1232,7 @@ def validate(data, verbose=True):
                 if minimum is not None:
                     computed_par = par_from(minimum)
                     if isinstance(adv["par"], int) and adv["par"] != computed_par:
-                        level_warnings.append("par 现为 %d，按 1.3 倍应为 %d（最短 %d 步）"
+                        level_warnings.append("par 现为 %d，按最短路线和额外步数应为 %d（最短 %d 步）"
                                               % (adv["par"], computed_par, minimum))
 
         entry = {
