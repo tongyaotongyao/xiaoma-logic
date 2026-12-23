@@ -4,7 +4,7 @@
 
 ## 启动与操作
 
-- 从 GitHub 克隆工程后，用 UE 5.5.4 打开 [XiaomaLogic.uproject](XiaomaLogic.uproject) 即可运行主地图 `/Game/Maps/Main`。独立试玩版可用下方命令在本机打包，再运行归档目录根部的 `XiaomaLogic.exe`。
+- 从 GitHub 克隆工程后，用 UE 5.5.4 打开 [XiaomaLogic.uproject](XiaomaLogic.uproject) 即可运行主地图 `/Game/Maps/Main`。独立试玩版可用下方命令在本机打包，再运行归档目录内与 `Engine/` 和 `XiaomaLogic/` 同级的 `XiaomaLogic.exe`。
 - `WASD` 移动，`E` 交互，`Tab` 切换全局俯瞰，`Z` 撤销，`R` 重开，`Esc` 暂停。集齐本关宝箱可获得第 3 颗星。
 - 手动成功召唤会消耗一次额度。第 1–5 关各有 20 次，第 6–10 关各有 18 次，第 11–25 关各有 16 次。撤销会恢复相应次数，续局会保留剩余额度。
 - 本机已有 `Releases/Current/Windows/` 时，也可双击 [Launch.bat](Launch.bat) 启动其中的版本。游戏会自动保存进度，排查构建问题时请保留各运行目录中的 `Saved/SaveGames/`。
