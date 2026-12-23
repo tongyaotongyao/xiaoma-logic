@@ -1,11 +1,9 @@
 """Import the protagonist or reimport the hand shape with -AdventurerHandsReimport."""
 from pathlib import Path
-import runpy
 
 import unreal
 
 
-CLIPS = runpy.run_path(str(Path(__file__).with_name("import_spring_herdsman.py")))["CLIPS"]
 DESTINATION = "/Game/Characters/Adventurer"
 SOURCE = (Path(__file__).resolve().parents[1] / "Content/ImportSource"
           / "Characters/Adventurer/Adventurer.glb")
@@ -47,11 +45,11 @@ def main():
     materials = mesh.get_editor_property("materials")
     if len(materials) != 1 or not materials[0].material_interface:
         raise RuntimeError("Adventurer's original PBR material did not import")
-    for name in CLIPS:
+    for name, expected_length in AUTHORED_LENGTHS.items():
         clip = library.load_asset(f"{DESTINATION}/{name}.{name}")
         if (not isinstance(clip, unreal.AnimSequence)
                 or clip.get_editor_property("skeleton") != skeleton
-                or abs(clip.get_play_length() - AUTHORED_LENGTHS[name]) > .018):
+                or abs(clip.get_play_length() - expected_length) > .018):
             raise RuntimeError(f"Missing or incompatible Adventurer clip {name}")
         unreal.log(f"ADVENTURER_CLIP {name} {clip.get_play_length():.3f}s")
     unreal.log(f"ADVENTURER_IMPORT_OK {mesh.get_path_name()}")

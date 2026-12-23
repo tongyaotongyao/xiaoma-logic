@@ -32,15 +32,11 @@ constexpr float WandCastEndTime = 57.f / 24.f;
 constexpr float WandCastPlayRate = 1.6f;
 const FName WandGripSocket(TEXT("WandGrip"));
 const FName WandGripMorph(TEXT("WandGripRight"));
-constexpr float OriginalSpringMeshScale = 0.48f;
-constexpr float SpringVisualMultiplier = 2.f;
+constexpr float AdventurerMeshScale = 0.96f;
 // Planted-foot speeds from the custom clips baked by prepare_adventurer_herdsman.py.
 constexpr float AdventurerWalkSpeed = 90.f;
 constexpr float AdventurerRunSpeed = 230.f;
 constexpr float DefaultVisualOffsetZ = -44.f;
-// Ground speed of the planted foot in the KayKit clips before any visual enlargement.
-constexpr float WalkClipSpeed = 54.f;
-constexpr float RunClipSpeed = 110.f;
 
 /**
  * 世界轴输入 → 格子增量。
@@ -89,7 +85,7 @@ void AXiaomaHerdsman::BuildVisuals()
     UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
     UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
 
-    const auto LoadClips = [this](const TCHAR* Directory, const USkeleton* HopSkeleton = nullptr)
+    const auto LoadClips = [this](const TCHAR* Directory, const USkeleton* HopSkeleton)
     {
         const auto LoadClip = [Directory](const TCHAR* Name)
         {
@@ -111,15 +107,14 @@ void AXiaomaHerdsman::BuildVisuals()
         CelebrateAnim = LoadClip(TEXT("Cheer"));
     };
 
-    const auto LoadCompatibleCharacter = [this, &LoadClips](const TCHAR* MeshPath, const TCHAR* Directory,
-        bool bPreferHopGaits = false)
+    const auto LoadCompatibleCharacter = [this, &LoadClips](const TCHAR* MeshPath, const TCHAR* Directory)
     {
         USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, MeshPath);
         if (!Mesh || !Mesh->GetSkeleton())
         {
             return static_cast<USkeletalMesh*>(nullptr);
         }
-        LoadClips(Directory, bPreferHopGaits ? Mesh->GetSkeleton() : nullptr);
+        LoadClips(Directory, Mesh->GetSkeleton());
         for (const UAnimSequence* Clip : {IdleAnim.Get(), WalkAnim.Get(), RunAnim.Get(), SlideAnim.Get(),
             InteractAnim.Get(), SummonAnim.Get(), HitAnim.Get(), CelebrateAnim.Get()})
         {
@@ -131,25 +126,12 @@ void AXiaomaHerdsman::BuildVisuals()
         return Mesh;
     };
     USkeletalMesh* CharacterMesh = LoadCompatibleCharacter(
-        TEXT("/Game/Characters/Adventurer/Adventurer.Adventurer"), TEXT("/Game/Characters/Adventurer"), true);
-    const bool bUsingAdventurer = CharacterMesh != nullptr;
-    bUsingAdventurerRig = bUsingAdventurer;
-    if (!CharacterMesh)
-    {
-        CharacterMesh = LoadCompatibleCharacter(
-            TEXT("/Game/Characters/Spring/Spring.Spring"), TEXT("/Game/Characters/Spring"));
-    }
-    const bool bUsingCustomRig = CharacterMesh != nullptr;
-    if (!CharacterMesh)
-    {
-        CharacterMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Ranger1.Ranger1"));
-        LoadClips(TEXT("/Game/Characters"));
-    }
+        TEXT("/Game/Characters/Adventurer/Adventurer.Adventurer"), TEXT("/Game/Characters/Adventurer"));
     if (CharacterMesh && HerdsmanMesh)
     {
         HerdsmanMesh->SetSkeletalMesh(CharacterMesh);
         HerdsmanMesh->SetRelativeLocation(FVector::ZeroVector);
-        if (bUsingAdventurer && HerdsmanMesh->DoesSocketExist(WandGripSocket)
+        if (HerdsmanMesh->DoesSocketExist(WandGripSocket)
             && CharacterMesh->FindMorphTarget(WandGripMorph))
         {
             UAnimSequence* WandCast = LoadObject<UAnimSequence>(nullptr,
@@ -194,10 +176,7 @@ void AXiaomaHerdsman::BuildVisuals()
         }
 
         HerdsmanMesh->SetRelativeRotation(FRotator(0.f, YawFix, 0.f));
-        const float VisualMultiplier = bUsingCustomRig ? SpringVisualMultiplier : 1.f;
-        GaitStrideMultiplier = VisualMultiplier;
-        const float BaseMeshScale = bUsingCustomRig ? OriginalSpringMeshScale : 0.38f;
-        HerdsmanMesh->SetRelativeScale3D(FVector(BaseMeshScale * VisualMultiplier));
+        HerdsmanMesh->SetRelativeScale3D(FVector(AdventurerMeshScale));
         HerdsmanMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 
         const FBoxSphereBounds Bounds = CharacterMesh->GetBounds();
@@ -212,20 +191,12 @@ void AXiaomaHerdsman::BuildVisuals()
             HitAnim ? HitAnim->GetPlayLength() : -1.f,
             CelebrateAnim ? CelebrateAnim->GetPlayLength() : -1.f, *GetNameSafe(SummonAnim.Get()), GetSummonWindupSeconds());
 
-        FName WandBone(TEXT("handslot_r"));
-        if (bUsingCustomRig)
-        {
-            WandBone = HerdsmanMesh->DoesSocketExist(TEXT("hand_r")) ? FName(TEXT("hand_r")) : FName(TEXT("hand.r"));
-        }
-        if (bUsingWandCast)
-        {
-            WandBone = WandGripSocket;
-        }
+        const FName WandBone = bUsingWandCast ? WandGripSocket : FName(TEXT("hand_r"));
         if (Cylinder && Cone && BaseMat && HerdsmanMesh->DoesSocketExist(WandBone))
         {
             Wand = CreateDefaultSubobject<USceneComponent>(TEXT("Wand"));
             Wand->SetupAttachment(HerdsmanMesh, WandBone);
-            if (bUsingAdventurer && !bUsingWandCast)
+            if (!bUsingWandCast)
             {
                 Wand->SetRelativeScale3D(FVector(0.62f));
             }
@@ -374,7 +345,7 @@ void AXiaomaHerdsman::UpdateSummonPose()
     }
 
     // Retiming keeps the staff's forward accent aligned with cloud release.
-    const float AccentPhase = bUsingAdventurerRig ? AdventurerSummonAccentPhase : 0.5f;
+    const float AccentPhase = AdventurerSummonAccentPhase;
     const float ClipPhase = ReleasePhase < 0.5f
         ? FMath::Lerp(0.f, AccentPhase, 2.f * ReleasePhase)
         : FMath::Lerp(AccentPhase, 1.f, 2.f * ReleasePhase - 1.f);
@@ -448,11 +419,11 @@ void AXiaomaHerdsman::UpdateAnimationState(float GroundSpeed)
     {
         Desired = EHerdsmanAnimState::Summon;
     }
-    else if (HitAnimRemaining > 0.f && HitAnim && (!bUsingAdventurerRig || GroundSpeed < 1.f))
+    else if (HitAnimRemaining > 0.f && HitAnim && GroundSpeed < 1.f)
     {
         Desired = EHerdsmanAnimState::Hit;
     }
-    else if (InteractAnimRemaining > 0.f && InteractAnim && (!bUsingAdventurerRig || GroundSpeed < 1.f))
+    else if (InteractAnimRemaining > 0.f && InteractAnim && GroundSpeed < 1.f)
     {
         Desired = EHerdsmanAnimState::Interact;
     }
@@ -462,18 +433,15 @@ void AXiaomaHerdsman::UpdateAnimationState(float GroundSpeed)
     }
     else if (GroundSpeed >= 1.f)
     {
-        const float RunThreshold = bUsingAdventurerRig
-            ? (AnimState == EHerdsmanAnimState::Run ? 132.f : 151.f) : 88.f;
+        const float RunThreshold = AnimState == EHerdsmanAnimState::Run ? 132.f : 151.f;
         Desired = (GroundSpeed >= RunThreshold && RunAnim) ? EHerdsmanAnimState::Run : EHerdsmanAnimState::Walk;
     }
 
     const bool bLocomotion = Desired == EHerdsmanAnimState::Walk || Desired == EHerdsmanAnimState::Run;
     const bool bRunning = Desired == EHerdsmanAnimState::Run;
-    const float ReferenceSpeed = bUsingAdventurerRig
-        ? (bRunning ? AdventurerRunSpeed : AdventurerWalkSpeed) * HerdsmanMesh->GetRelativeScale3D().X
-        : (bRunning ? RunClipSpeed : WalkClipSpeed) * GaitStrideMultiplier;
-    const float MatchedRate = GroundSpeed / ReferenceSpeed;
-    const float GaitRate = bUsingAdventurerRig ? MatchedRate : FMath::Clamp(MatchedRate, 0.1f, 2.5f);
+    const float ReferenceSpeed = (bRunning ? AdventurerRunSpeed : AdventurerWalkSpeed)
+        * HerdsmanMesh->GetRelativeScale3D().X;
+    const float GaitRate = GroundSpeed / ReferenceSpeed;
     if (Desired == AnimState)
     {
         if (bLocomotion)
@@ -486,14 +454,11 @@ void AXiaomaHerdsman::UpdateAnimationState(float GroundSpeed)
     {
         Wand->SetVisibility(Desired == EHerdsmanAnimState::Summon, true);
     }
-    if (bUsingAdventurerRig)
-    {
-        HerdsmanMesh->SetMorphTarget(TEXT("RelaxedHands"), bLocomotion ? 1.f : 0.f);
-    }
+    HerdsmanMesh->SetMorphTarget(TEXT("RelaxedHands"), bLocomotion ? 1.f : 0.f);
     // Both clips start with the same foot landing. Preserve that phase when changing gait.
     const UAnimSequence* PreviousGait = AnimState == EHerdsmanAnimState::Run ? RunAnim.Get()
         : AnimState == EHerdsmanAnimState::Walk ? WalkAnim.Get() : nullptr;
-    const float GaitPhase = bUsingAdventurerRig && bLocomotion && PreviousGait
+    const float GaitPhase = bLocomotion && PreviousGait
         ? HerdsmanMesh->GetPosition() / PreviousGait->GetPlayLength() : 0.f;
     AnimState = Desired;
     switch (Desired)
@@ -767,7 +732,7 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
         }
     }
 
-    if (bUsingAdventurerRig)
+    if (HerdsmanMesh->GetSkeletalMeshAsset())
     {
         const AXiaomaGameMode* Game = GetWorld()->GetAuthGameMode<AXiaomaGameMode>();
         const AXiaomaBoardActor* Board = Game ? Game->GetBoard() : nullptr;

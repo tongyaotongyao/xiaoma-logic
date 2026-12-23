@@ -2,7 +2,7 @@
 
 Blender 4.0+ background: --python Tools/prepare_adventurer_herdsman.py --
 path/to/original.glb
-The unmodified artist download belongs outside versioned content.
+The checked-in Adventurer rig is the bone-roll reference. Keep the artist download outside versioned content.
 """
 import json
 import math
@@ -386,7 +386,7 @@ def bake(rig, soles):
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.render.fps = FPS
-    bpy.ops.import_scene.gltf(filepath=str(SOURCE / "Spring/Spring.glb"))
+    bpy.ops.import_scene.gltf(filepath=str(OUT))
     original = next(obj for obj in bpy.context.scene.objects if obj.type == "ARMATURE")
     for obj in tuple(bpy.context.scene.objects):
         if obj.type == "MESH":

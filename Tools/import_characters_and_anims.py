@@ -1,4 +1,4 @@
-"""Import KayKit Ranger (Herdsman), Skeleton_Rogue (Patroller), and Rig_Medium animations into /Game/Characters."""
+"""Import KayKit Skeleton_Rogue and Rig_Medium animations into /Game/Characters."""
 
 from pathlib import Path
 import unreal
@@ -29,17 +29,15 @@ def import_glb(path: Path, dest: str, name: str = ""):
     unreal.log(f"IMPORTED {path.name} -> {len(paths)} assets: {paths[:6]}")
     return paths
 
-ranger_glb = next(ADV_ROOT.rglob("Ranger.glb"))
 rogue_glb = SKEL_ROOT / "Skeleton_Rogue.glb"
 anim_gen_glb = next(ADV_ROOT.rglob("Rig_Medium_General.glb"))
 anim_mov_glb = next(ADV_ROOT.rglob("Rig_Medium_MovementBasic.glb"))
 
-import_glb(ranger_glb, DEST_CHAR, "Ranger")
 import_glb(rogue_glb, DEST_CHAR, "Skeleton_Rogue")
 import_glb(anim_gen_glb, DEST_ANIM)
 import_glb(anim_mov_glb, DEST_ANIM)
 
-# 如果生成的动画绑定到了各自生成的 Skeleton，检查它们与 Ranger/Skeleton_Rogue 的 Skeleton 是否相同，
+# 如果生成的动画绑定到了各自生成的 Skeleton，检查它们与 Skeleton_Rogue 的 Skeleton 是否相同，
 # 若不同则把 AnimSequence 的 skeleton 引用或用 Interchange 重导到同一 Skeleton。
 reg = unreal.AssetRegistryHelpers.get_asset_registry()
 all_assets = reg.get_assets_by_path(DEST_CHAR, recursive=True)

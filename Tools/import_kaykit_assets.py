@@ -1,4 +1,4 @@
-"""导入 KayKit Forest Nature（纯 3D 无 Alpha 风格化草簇/灌木/圆石/树）与 KayKit Adventurers（Ranger 角色与动画）。"""
+"""Import KayKit Forest Nature meshes."""
 
 import os
 import glob
@@ -8,7 +8,6 @@ AT = unreal.AssetToolsHelpers.get_asset_tools()
 EAL = unreal.EditorAssetLibrary
 
 FOREST_ROOT = r"d:\Agent-workspace\xiaoma-logic\downloads\KayKit\Forest_Nature"
-ADV_ROOT = r"d:\Agent-workspace\xiaoma-logic\downloads\KayKit\Adventurers\KayKit_Adventurers_2.0_FREE"
 
 
 def find_gltf(name: str):
@@ -47,49 +46,6 @@ def main():
             import_static_mesh(p, "/Game/KayKit/Nature", name)
         else:
             unreal.log_warning(f"KayKit nature gltf not found: {name}")
-
-    # 导入 KayKit Ranger 骨骼角色与基础动画
-    ranger_fbx = os.path.join(ADV_ROOT, "Characters", "fbx", "Ranger.fbx")
-    if os.path.exists(ranger_fbx) and not EAL.does_asset_exist("/Game/KayKit/Characters/Ranger"):
-        opts = unreal.FbxImportUI()
-        opts.import_mesh = True
-        opts.import_as_skeletal = True
-        opts.import_animations = True
-        opts.import_materials = True
-        opts.import_textures = True
-        task = unreal.AssetImportTask()
-        task.filename = ranger_fbx
-        task.destination_path = "/Game/KayKit/Characters"
-        task.destination_name = "Ranger"
-        task.replace_existing = True
-        task.automated = True
-        task.save = True
-        task.options = opts
-        AT.import_asset_tasks([task])
-        unreal.log("Imported KayKit Ranger SK")
-
-    anim_fbx = glob.glob(os.path.join(ADV_ROOT, "Animations", "**", "*Medium*General*.fbx"), recursive=True)
-    if not anim_fbx:
-        anim_fbx = glob.glob(os.path.join(ADV_ROOT, "Animations", "**", "*.fbx"), recursive=True)
-    skel = unreal.load_asset("/Game/KayKit/Characters/Ranger_Skeleton")
-    if anim_fbx and skel:
-        for af in anim_fbx[:2]:
-            aname = os.path.splitext(os.path.basename(af))[0]
-            opts = unreal.FbxImportUI()
-            opts.import_mesh = False
-            opts.import_as_skeletal = True
-            opts.import_animations = True
-            opts.skeleton = skel
-            task = unreal.AssetImportTask()
-            task.filename = af
-            task.destination_path = "/Game/KayKit/Characters/Anims"
-            task.destination_name = aname
-            task.replace_existing = True
-            task.automated = True
-            task.save = True
-            task.options = opts
-            AT.import_asset_tasks([task])
-            unreal.log(f"Imported KayKit Anim pack: {aname}")
 
 
 if __name__ == "__main__":
