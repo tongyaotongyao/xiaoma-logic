@@ -4,9 +4,10 @@
 
 ## 启动与操作
 
-- 双击 [Launch.bat](Launch.bat) 或桌面「小马逻辑」。当前 Windows 包位于 `Releases/Current/Windows/`，交付时复制整个 `Windows` 目录，运行其中的 `XiaomaLogic.exe`。
+- 从 GitHub 克隆工程后，用 UE 5.5.4 打开 [XiaomaLogic.uproject](XiaomaLogic.uproject) 即可运行主地图 `/Game/Maps/Main`。独立试玩版可用下方命令在本机打包，再运行归档目录根部的 `XiaomaLogic.exe`。
 - `WASD` 移动，`E` 交互，`Tab` 切换全局俯瞰，`Z` 撤销，`R` 重开，`Esc` 暂停。集齐本关宝箱可获得第 3 颗星。
-- 用 UE 5.5.4 打开 [XiaomaLogic.uproject](XiaomaLogic.uproject) 开发，主地图为 `/Game/Maps/Main`。游戏会自动保存进度，排查构建问题时保留各运行目录中的 `Saved/SaveGames/`。
+- 手动成功召唤会消耗一次额度。第 1–5 关各有 20 次，第 6–10 关各有 18 次，第 11–25 关各有 16 次。撤销会恢复相应次数，续局会保留剩余额度。
+- 本机已有 `Releases/Current/Windows/` 时，也可双击 [Launch.bat](Launch.bat) 启动其中的版本。游戏会自动保存进度，排查构建问题时请保留各运行目录中的 `Saved/SaveGames/`。
 
 ## 开发、测试与打包
 
@@ -17,7 +18,7 @@ $env:UE_ROOT = 'D:\Epic Games\UE_5.5'
 git config --local core.quotepath false
 & "$env:UE_ROOT\Engine\Build\BatchFiles\Build.bat" XiaomaLogicEditor Win64 Development "-Project=$PWD\XiaomaLogic.uproject" -WaitMutex -FromMsBuild
 python Tools/validate_adventure.py --quiet
-python -m unittest discover -s Tests -v
+python -X utf8 -m unittest discover -s Tests -v
 & "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\XiaomaLogic.uproject" '-ExecCmds=Automation RunTests XiaomaLogic.Puzzle.AllLevels;Quit' -unattended -nopause -nosplash -nullrhi -stdout
 ```
 
@@ -37,7 +38,7 @@ $release = Join-Path $PWD ('Releases\Win64-' + (Get-Date -Format 'yyyyMMdd-HHmms
 | `Source/`、`Content/`、`Config/` | C++、UE 资产和工程配置 |
 | `Tools/`、`Tests/` | 开发及验收脚本、测试、MCP 运行环境 |
 | `ImportSource/`、`downloads/` | 原始模型和第三方素材，`downloads/` 也保留独立的 MCP 仓库 |
-| `Releases/` | 本机交付包。当前包由 2026-12-10 的 `a239bed` 阶段暂存包归档恢复 |
+| `Releases/` | 本机生成的 Windows 交付包 |
 | `Previews/`、`Archive/` | 本机验收证据、打包日志和有保留价值的历史产物 |
 | `Saved/`、`Binaries/`、`Build/` | UE 本机状态、编辑器及游戏二进制、打包文件顺序配置 |
 | [Docs/](Docs/) | 项目资料、[同学交接](Docs/Team/)和[历史记录](Docs/History/) |

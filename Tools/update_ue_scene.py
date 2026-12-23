@@ -25,9 +25,7 @@ for name, rgb in palette.items():
     assert assets.save_loaded_asset(material, only_if_is_dirty=False)
 
 tile = assets.load_asset("/Game/Board/Tile")
-cube = assets.load_asset("/Engine/BasicShapes/Cube")
-cream = assets.load_asset("/Game/Environment/MI_Cream")
-assert tile and cube and cream
+assert tile
 by_label["软草地"].set_actor_scale3d(unreal.Vector(65, 65, 0.5))
 for label in ("棋盘木质底座", "棋盘浅色基座"):
     component = by_label[label].static_mesh_component
@@ -67,22 +65,9 @@ for name in ("Blue", "Brown", "Pink", "Red", "Yellow"):
             actors.destroy_actor(old_actor)
 
 
-def ensure_prop(label, mesh, loc, scale, mat):
-    prop = by_label.get(label) or actors.spawn_actor_from_class(
-        unreal.StaticMeshActor, unreal.Vector(*loc), unreal.Rotator())
-    prop.set_actor_label(label)
-    prop.set_actor_location(unreal.Vector(*loc), False, False)
-    prop.set_actor_scale3d(unreal.Vector(*scale))
-    comp = prop.static_mesh_component
-    comp.set_static_mesh(mesh)
-    comp.set_material(0, mat)
-    return prop
-
-
-# 保留开放式活动区地台，移除旧场景遗留的待命区围栏。
-ensure_prop("待命区地台", cube, (280, 815, -36), (6.6, 1.45, 0.16), cream)
+# Remove the old stand and any rail fragments saved in an earlier map.
 for label, actor in by_label.items():
-    if label.startswith(("待命栅栏柱_", "待命后柱_", "待命前横栏_", "待命后横栏_")):
+    if label == "待命区地台" or label.startswith(("待命栅栏柱_", "待命后柱_", "待命前横栏_", "待命后横栏_")):
         actors.destroy_actor(actor)
 
 for index, (x, y) in enumerate(((-152, -70), (715, -42), (40, -125),

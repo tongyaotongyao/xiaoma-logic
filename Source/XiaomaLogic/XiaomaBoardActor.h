@@ -22,7 +22,7 @@ public:
     AXiaomaBoardActor();
     void BuildBoard(const FXiaomaLevel& Level);
     void RefreshBoard(const FXiaomaLevel& Level, const TArray<uint8>& Cells, bool bAnimate = false,
-        int32 AnimatedCell = INDEX_NONE);
+        int32 AnimatedCell = INDEX_NONE, float CastWindup = -1.f);
     int32 FindCell(const UPrimitiveComponent* Component) const;
 
     /** 根据点击组件查找是哪一匹小马（0~5），未命中返回 INDEX_NONE */
@@ -33,6 +33,7 @@ public:
 
     /** 触发某色待命小马摇头拒绝动画 */
     void RejectStandbyPony(int32 ColourIndex);
+    bool RequestRestingPonyExit(int32 ColourIndex);
 
     /** 触发某色小马被轻抚后的欢呼跳跃 */
     void PetPony(int32 ColourIndex);
@@ -81,6 +82,10 @@ private:
         FVector GroundPosition = FVector::ZeroVector;
         FRotator Facing = FRotator::ZeroRotator;
         float LandingRest = 0.f;
+        FVector ExitStart = FVector::ZeroVector;
+        float ExitStartYaw = 0.f;
+        float ExitElapsed = 0.f;
+        float ExitDuration = 0.f;
     };
     TArray<FPasturePony> PasturePonies;
     void SetPonyAppearance(UStaticMeshComponent* Pony, int32 Colour);
@@ -98,12 +103,15 @@ private:
     {
         UStaticMeshComponent* Head = nullptr;
         UStaticMeshComponent* Expression = nullptr;
+        int32 StyleColour = INDEX_NONE;
+        TArray<UStaticMeshComponent*> StyleParts;
     };
 
     struct FPonyFlight
     {
         int32 TargetCell = INDEX_NONE;
         float Elapsed = -1.f;
+        float CastWindup = 0.f;
         float CloudRemaining = 0.f;
         FVector CloudReleaseScale = FVector::OneVector;
         bool bStandbyVisible = true;
@@ -156,6 +164,9 @@ private:
 
     UPROPERTY()
     TObjectPtr<UMaterialInstanceDynamic> MarkMaterial;
+
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> PonyStyleMaterial;
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> FallbackPonyMesh;

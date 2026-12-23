@@ -1,7 +1,7 @@
 """Import the generated overflow cake tile and build its runtime material.
 
 Run in UnrealEditor-Cmd with -run=pythonscript -script=".../Tools/import_overflow_cake_tile.py".
-Only the three named overflow-cake assets are saved.
+Only the five named overflow-cake assets are saved.
 """
 from pathlib import Path
 import json
@@ -15,61 +15,99 @@ SOURCE = Path(__file__).resolve().parents[1] / "Content" / "ImportSource" / "Boa
 MESH = "SM_OverflowCakeTile"
 MATERIAL = "M_OverflowCakeTile"
 ATLAS = "T_OverflowCakeMasks"
+NORMAL = "T_OverflowCakeNormal"
+SURFACE = "T_OverflowCakeSurface"
 
 SHADER = r"""
-// UV1.x is a per-face recipe ID. UV0 holds projected cake coordinates.
-float part = floor(Recipe.x * 8);
+// UV1 stores the recipe ID and a height ramp. IDs 2-7 identify the piped patterns.
+float part = floor(Recipe.x * 16);
 float region = clamp(floor(Region + 0.5), 0, 5);
-float3 cream = float3(1.0, 0.86, 0.69);
+float3 cream = float3(0.94, 0.77, 0.57);
 float peak = max(0.001, max(Flavor.r, max(Flavor.g, Flavor.b)));
 float3 saturatedFlavor = pow(saturate(Flavor / peak), 1.38) * peak;
-float3 icing = saturate(lerp(saturatedFlavor, cream, 0.075) + (Base - Flavor) * 0.87);
+float3 icing = saturate(lerp(saturatedFlavor, cream, 0.19) + (Base - Flavor) * 0.87);
 float variance = saturate(Variant) - 0.5;
 
-// Atlas tiles are 512 pixels with a 16-pixel gutter. Map between texel centers.
-float2 tileSize = float2(512.0, 512.0);
-float2 atlasSize = float2(2048.0, 1024.0);
-float2 atlasInset = float2(16.5, 16.5);
+bool cutFace = part < 0.5;
+float band = 1.0 - Recipe.y;
+band += 0.010 * sin(Surface.x * 31.415927 + variance * 3.0) + 0.005 * sin(Surface.x * 69.115038);
+float butter = smoothstep(0.201, 0.216, band) * (1.0 - smoothstep(0.337, 0.355, band));
+butter = max(butter, smoothstep(0.656, 0.675, band) * (1.0 - smoothstep(0.804, 0.825, band)));
+float fruit = smoothstep(0.337, 0.355, band) * (1.0 - smoothstep(0.437, 0.456, band));
+float spongeWeight = 1.0 - butter - fruit;
+float2 quadrant = cutFace ? float2(butter >= 0.5, fruit > 0.5) : float2(1, 1);
+float layerInterior = smoothstep(0.50, 0.86, max(spongeWeight, max(butter, fruit)));
+// Gradients come from continuous coordinates so frac() does not blur the wrap seams.
+float2 uvScale = cutFace ? float2(4.0, 1.24) :
+                 part < 1.5 ? float2(1.18, 1.18) :
+                 part < 7.5 ? float2(2.0, 0.36) : float2(4.0, 0.80);
+float2 detail = Surface * uvScale + variance * float2(0.61, 0.23);
+float2 dx = ddx(detail) * (960.0 / 2048.0);
+float2 dy = ddy(detail) * (960.0 / 2048.0);
+float2 microUV = quadrant * 0.5 + (32.0 + 960.0 * frac(detail)) / 2048.0;
+float3 normal = UnpackNormalMap(Texture2DSampleGrad(NormalAtlas, NormalAtlasSampler, microUV, dx, dy)).xyz;
+float3 response = Texture2DSampleGrad(SurfaceAtlas, SurfaceAtlasSampler, microUV, dx, dy).rgb;
+float normalAmount = 0.78;
+float contact = 0.0;
+float specular = 0.29;
 float3 result = lerp(cream, icing, 0.12);
 
-if (part < 0.5)
+if (cutFace)
 {
-    float2 cut = saturate(Surface);
-    float2 crumbUV = (float2(2.0, 1.0) * tileSize + atlasInset + cut * 479.0) / atlasSize;
-    float crumb = Texture2DSample(Atlas, AtlasSampler, crumbUV).r;
-    // These are the study's vanilla, fruit preserve and sponge elevations.
-    float band = 1.0 - cut.y;
-    band += 0.009 * sin(cut.x * 31.415927 + variance * 3.0) + 0.004 * sin(cut.x * 69.115038);
-    float butter = smoothstep(0.201, 0.216, band) * (1.0 - smoothstep(0.337, 0.355, band));
-    butter = max(butter, smoothstep(0.656, 0.675, band) * (1.0 - smoothstep(0.804, 0.825, band)));
-    float fruit = smoothstep(0.337, 0.355, band) * (1.0 - smoothstep(0.437, 0.456, band));
+    // Fade the microstructure over the thin blended edges between the fillings.
+    response = lerp(float3(0.99, 0.80*spongeWeight + 0.67*butter + 0.45*fruit, 0.93),
+                    response, layerInterior);
+    normalAmount = layerInterior;
+    specular = 0.24 + 0.11 * fruit;
     float lightSponge = (region == 2 || region >= 4) ? 1.0 : 0.0;
-    float3 sponge = lerp(float3(0.20, 0.083, 0.040), float3(0.47, 0.25, 0.10), lightSponge);
-    sponge *= (0.54 + 0.72 * crumb) * lerp(0.58, 1.0, smoothstep(0.025, 0.15, band));
-    float3 filling = lerp(Flavor * 0.56, float3(0.17, 0.038, 0.024), 0.24) * (0.83 + 0.20 * crumb);
-    float3 cake = lerp(lerp(sponge, cream * (0.89 + 0.13 * crumb), butter), filling, fruit);
+    float3 sponge = lerp(float3(0.34, 0.14, 0.042), float3(0.57, 0.33, 0.13), lightSponge);
+    sponge *= lerp(0.54, 1.0, smoothstep(0.018, 0.16, band));
+    float3 filling = lerp(saturatedFlavor * 0.63, float3(0.22, 0.052, 0.025), 0.36);
+    float3 cheeseColor = lerp(float3(0.77, 0.55, 0.30), cream, smoothstep(0.48, 0.72, band));
+    float3 cake = (sponge * spongeWeight + cheeseColor * butter + filling * fruit) * response.b;
     result = saturate(cake + (Base - Flavor) * 0.23);
 }
 else if (part < 1.5)
 {
     float2 tile = float2(fmod(region, 4.0), floor(region / 4.0));
-    float2 top = (saturate(Surface) - 0.5) * (1.0 + 0.04 * variance) + 0.5;
-    float2 uv = (tile * tileSize + atlasInset + top * 479.0) / atlasSize;
+    float2 uv = (tile * 512.0 + 16.5 + saturate(Surface) * 479.0) / float2(2048, 1024);
     float mask = Texture2DSample(Atlas, AtlasSampler, uv).r;
-    float offset = Texture2DSample(Atlas, AtlasSampler, uv + float2(3.0, 3.0) / atlasSize).r;
-    float3 ink = lerp(icing, cream, 0.49);
+    contact = 0.22 * mask;
+    float edge = smoothstep(0.0, 0.07, 0.607 - max(abs(Surface.x-.5), abs(Surface.y-.5)));
+    result = saturate(icing * lerp(0.962, response.b, edge) * (1.0 - 0.14*mask) + variance * 0.022);
+}
+else if (part < 7.5)
+{
+    float crest = smoothstep(0.0, 0.86, 1.0 - Recipe.y);
+    float3 buttercream = lerp(icing * 0.76, cream, lerp(0.32, 0.76, crest));
     if (region >= 4)
     {
-        ink = lerp(icing, saturatedFlavor * 0.38, 0.59);
+        // Caramel and mint-lime edges retain contrast on the lightest glazes.
+        float3 tint = region == 4 ? float3(0.31, 0.113, 0.026) : float3(0.044, 0.27, 0.106);
+        buttercream = lerp(tint + (Base - Flavor) * 0.64, icing,
+                           lerp(0.14, 0.68, crest));
     }
-    result = saturate(lerp(icing, ink, mask * 0.88) + (mask - offset) * 0.13);
+    result = saturate(buttercream * response.b + (Base - Flavor) * 0.27 + variance * 0.023);
+    contact = (1.0 - crest) * 0.12;
 }
 else
 {
-    // The cream blends into the top and lightens where it gathers on the side.
-    result = lerp(icing, cream, smoothstep(0.0, 0.9, 1.0 - Surface.y) * 0.32);
+    float lip = smoothstep(0.0, 0.92, 1.0 - Recipe.y);
+    float fade = smoothstep(0.0, 0.32, Surface.y);
+    result = lerp(icing, cream, fade * (0.32 + lip * 0.17)) * lerp(0.962, response.b, fade);
+    normalAmount *= lerp(0.80, 1.0, fade);
 }
+DetailNormal = normalize(lerp(float3(0, 0, 1), normal, normalAmount));
+Roughness = saturate(response.g);
+Occlusion = saturate(response.r * (1.0 - contact));
+Specular = specular;
 return result;
+"""
+
+PIPING_MASK = """
+float part = floor(Recipe.x * 16.0);
+float region = clamp(floor(Region + 0.5), 0.0, 5.0);
+return part < 2.0 || part > 7.0 || part == region + 2.0 ? 1.0 : 0.0;
 """
 
 ASSETS = unreal.EditorAssetLibrary
@@ -91,30 +129,39 @@ def save(asset):
             f"Could not save {asset.get_path_name()}")
 
 
-def import_atlas():
+def import_texture(name, compression):
+    source = SOURCE / f"{name}.png"
+    with source.open("rb") as png:
+        header = png.read(24)
+    require(header[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" and
+            struct.unpack(">2I", header[16:24]) == (2048, 1024 if name == ATLAS else 2048),
+            f"{name} has unexpected PNG dimensions")
     task = unreal.AssetImportTask()
-    task.filename = str(SOURCE / f"{ATLAS}.png")
+    task.filename = str(source)
     task.destination_path = DESTINATION
     task.automated = True
     task.replace_existing = True
     task.save = False
     TOOLS.import_asset_tasks([task])
-    texture = ASSETS.load_asset(path(ATLAS))
-    require(isinstance(texture, unreal.Texture2D), "Mask atlas was not imported")
-    texture.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
+    texture = ASSETS.load_asset(path(name))
+    require(isinstance(texture, unreal.Texture2D), f"{name} was not imported")
+    texture.set_editor_property("compression_settings", compression)
     texture.set_editor_property("srgb", False)
+    texture.set_editor_property("flip_green_channel", False)
     for axis in ("address_x", "address_y"):
         texture.set_editor_property(axis, unreal.TextureAddress.TA_CLAMP)
     return texture
 
 
-def build_material(texture):
+def build_material(atlas, normals, response):
     material = ASSETS.load_asset(path(MATERIAL)) if ASSETS.does_asset_exist(path(MATERIAL)) else (
         TOOLS.create_asset(MATERIAL, DESTINATION, unreal.Material, unreal.MaterialFactoryNew())
     )
     require(isinstance(material, unreal.Material), "Could not create the cake material")
     EDIT.delete_all_material_expressions(material)
     material.set_editor_property("two_sided", True)
+    material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    material.set_editor_property("tangent_space_normal", True)
 
     def node(cls, x, y, **properties):
         expression = EDIT.create_material_expression(material, cls, x, y)
@@ -136,42 +183,57 @@ def build_material(texture):
         "Variant": node(unreal.MaterialExpressionScalarParameter, -700, 360,
                         parameter_name="CakePattern", default_value=.5),
         "Atlas": node(unreal.MaterialExpressionTextureObject, -700, 480,
-                      texture=texture, sampler_type=atlas_sampler),
+                      texture=atlas, sampler_type=atlas_sampler),
+        "NormalAtlas": node(unreal.MaterialExpressionTextureObject, -700, 590,
+                            texture=normals, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL),
+        "SurfaceAtlas": node(unreal.MaterialExpressionTextureObject, -700, 700,
+                             texture=response, sampler_type=atlas_sampler),
     }
     pins = []
     for name in inputs:
         pin = unreal.CustomInput()
         pin.set_editor_property("input_name", name)
         pins.append(pin)
+    channels = (
+        ("DetailNormal", unreal.CustomMaterialOutputType.CMOT_FLOAT3, unreal.MaterialProperty.MP_NORMAL),
+        ("Roughness", unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.MaterialProperty.MP_ROUGHNESS),
+        ("Occlusion", unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.MaterialProperty.MP_AMBIENT_OCCLUSION),
+        ("Specular", unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.MaterialProperty.MP_SPECULAR),
+    )
+    outputs = []
+    for name, output_type, _ in channels:
+        pin = unreal.CustomOutput()
+        pin.set_editor_property("output_name", name)
+        pin.set_editor_property("output_type", output_type)
+        outputs.append(pin)
     cake = node(unreal.MaterialExpressionCustom, -340, -300, code=SHADER, inputs=pins,
+                additional_outputs=outputs,
                 output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-                description="Overflow icing, baked layers and regional top piping")
+                description="Cake layers with baked normal, roughness and micro-occlusion")
     for name, expression in inputs.items():
         require(EDIT.connect_material_expressions(expression, "", cake, name),
                 f"Could not connect cake shader input {name}")
 
-    # Separate the soft satin icing from the rough sponge with the same face IDs.
-    recipe_x = node(unreal.MaterialExpressionComponentMask, -420, 360, r=True)
-    require(EDIT.connect_material_expressions(inputs["Recipe"], "", recipe_x, ""),
-            "Could not connect recipe coordinate")
-    roughness = node(unreal.MaterialExpressionLinearInterpolate, 70, 410,
-                     const_a=.70, const_b=.34)
-    # The glaze and cream share a satin finish across their seam.
-    sponge_zero = node(unreal.MaterialExpressionSubtract, -300, 410, const_b=1.0 / 16)
-    require(EDIT.connect_material_expressions(recipe_x, "", sponge_zero, "A"),
-            "Could not set sponge roughness origin")
-    ramp = node(unreal.MaterialExpressionMultiply, -170, 410, const_b=8.0)
-    require(EDIT.connect_material_expressions(sponge_zero, "", ramp, "A"),
-            "Could not scale roughness ramp")
-    clamped = node(unreal.MaterialExpressionSaturate, -90, 290)
-    require(EDIT.connect_material_expressions(ramp, "", clamped, ""), "Could not clamp roughness ramp")
-    require(EDIT.connect_material_expressions(clamped, "", roughness, "Alpha"),
-            "Could not connect recipe roughness")
+    mask_inputs = {"Recipe": inputs["Recipe"], "Region": inputs["Region"]}
+    mask_pins = []
+    for name in mask_inputs:
+        pin = unreal.CustomInput()
+        pin.set_editor_property("input_name", name)
+        mask_pins.append(pin)
+    mask = node(unreal.MaterialExpressionCustom, -230, 680, code=PIPING_MASK, inputs=mask_pins,
+                output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                description="Select the raised piping for this cake region")
+    for name, expression in mask_inputs.items():
+        require(EDIT.connect_material_expressions(expression, "", mask, name),
+                f"Could not connect piping mask input {name}")
+    require(EDIT.connect_material_property(mask, "", unreal.MaterialProperty.MP_OPACITY_MASK),
+            "Could not connect regional piping mask")
 
     require(EDIT.connect_material_property(cake, "", unreal.MaterialProperty.MP_BASE_COLOR),
             "Could not connect cake base color")
-    require(EDIT.connect_material_property(roughness, "", unreal.MaterialProperty.MP_ROUGHNESS),
-            "Could not connect cake roughness")
+    for name, _, material_property in channels:
+        require(EDIT.connect_material_property(cake, name, material_property),
+                f"Could not connect cake {name}")
     EDIT.recompile_material(material)
     return material
 
@@ -210,13 +272,15 @@ def source_triangle_count():
     require(len(document["meshes"]) == 1 and len(document["materials"]) == 1,
             "Expected one GLB mesh and one material")
     primitive, = document["meshes"][0]["primitives"]
-    require("TEXCOORD_1" in primitive["attributes"], "GLB is missing its cake part UVs")
+    require({"NORMAL", "TANGENT", "TEXCOORD_0", "TEXCOORD_1"} <= primitive["attributes"].keys(),
+            "GLB is missing surface tangents or cake UVs")
     return document["accessors"][primitive["indices"]]["count"] // 3
 
 
 def import_cake():
     triangles = source_triangle_count()
-    require((SOURCE / f"{ATLAS}.png").is_file(), "Missing generated cake atlas")
+    for name in (ATLAS, NORMAL, SURFACE):
+        require((SOURCE / f"{name}.png").is_file(), f"Missing generated {name}")
     mesh = import_mesh()
     require(len(mesh.static_materials) == 1, "Expected exactly one static mesh material slot")
     require(mesh.get_num_triangles(0) == triangles, "Imported triangle count differs from GLB")
@@ -228,14 +292,17 @@ def import_cake():
     require(abs(origin.z - half.z + 80) < .1 and 50 < origin.z + half.z <= 71,
             f"Cake base or frosting height is off the board datum, got {bounds}")
 
-    texture = import_atlas()
-    material = build_material(texture)
+    masks = import_texture(ATLAS, unreal.TextureCompressionSettings.TC_MASKS)
+    normals = import_texture(NORMAL, unreal.TextureCompressionSettings.TC_NORMALMAP)
+    response = import_texture(SURFACE, unreal.TextureCompressionSettings.TC_MASKS)
+    material = build_material(masks, normals, response)
     mesh.set_material(0, material)
     require(mesh.static_materials[0].material_interface == material, "Could not bind cake material")
-    for asset in (texture, material, mesh):
+    for asset in (masks, normals, response, material, mesh):
         save(asset)
     unreal.log(f"OVERFLOW_CAKE: {mesh.get_path_name()}, {triangles} triangles, "
-               f"1 material {material.get_path_name()}, bounds {bounds}")
+               f"1 material {material.get_path_name()}, bounds {bounds}; "
+               "tangent normal, roughness, AO, specular and regional opacity connected")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 #include "XiaomaSummonWheel.h"
+#include "XiaomaHUDWidget.h"
 #include "XiaomaPalette.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -10,6 +11,11 @@
 
 namespace
 {
+const FLinearColor WheelCream(FColor(255, 244, 211));
+const FLinearColor WheelGold(FColor(255, 222, 154));
+const FLinearColor WheelInk(FColor(41, 47, 27));
+const FLinearColor WheelMuted(FColor(230, 222, 188));
+
 const TCHAR* WheelColourNames[6] = {
     TEXT("蓝色小马"),
     TEXT("棕色小马"),
@@ -52,16 +58,20 @@ void UXiaomaSummonWheel::OpenWheel(const TArray<int32>& PlacedCellByRegion,
     SectorButtons.Reset();
     CenterButton = nullptr;
 
-    // 半透明底环提示
-    UBorder* Backdrop = WidgetTree->ConstructWidget<UBorder>();
-    const FLinearColor WheelRim(FColor(255, 242, 204, 222));
-    Backdrop->SetBrush(FSlateRoundedBoxBrush(
-        FLinearColor(FColor(36, 47, 33, 125)), 200.f, WheelRim, 2.4f));
-    Backdrop->SetVisibility(ESlateVisibility::HitTestInvisible);
-    UCanvasPanelSlot* BackSlot = Root->AddChildToCanvas(Backdrop);
-    BackSlot->SetAnchors(FAnchors(0.5f, 0.5f));
-    BackSlot->SetAlignment(FVector2D(0.5f, 0.5f));
-    BackSlot->SetSize(FVector2D(390.f, 390.f));
+    auto AddRing = [&](float Diameter, const FLinearColor& Fill, const FLinearColor& Edge, float Stroke)
+    {
+        UBorder* Ring = WidgetTree->ConstructWidget<UBorder>();
+        Ring->SetBrush(FSlateRoundedBoxBrush(Fill, Diameter * 0.5f, Edge, Stroke));
+        Ring->SetVisibility(ESlateVisibility::HitTestInvisible);
+        UCanvasPanelSlot* Slot = Root->AddChildToCanvas(Ring);
+        Slot->SetAnchors(FAnchors(0.5f, 0.5f));
+        Slot->SetAlignment(FVector2D(0.5f, 0.5f));
+        Slot->SetSize(FVector2D(Diameter));
+    };
+    AddRing(402.f, FLinearColor::Transparent, FLinearColor(FColor(255, 218, 153, 20)), 3.f);
+    AddRing(396.f, FLinearColor::Transparent, FLinearColor(FColor(255, 228, 169, 54)), 2.f);
+    AddRing(390.f, FLinearColor(FColor(38, 51, 30, 211)), WheelGold, 1.5f);
+    AddRing(380.f, FLinearColor::Transparent, FLinearColor(FColor(255, 242, 200, 54)), 1.f);
 
     // 环形排布 6 个色区扇区按钮
     const float Radius = 136.f;
@@ -78,19 +88,21 @@ void UXiaomaSummonWheel::OpenWheel(const TArray<int32>& PlacedCellByRegion,
         Btn->SetIsEnabled(!bAlreadyPlaced);
 
         const FLinearColor BaseCol = XiaomaPalette::Regions[Colour];
-        const FLinearColor NormalCol = bAlreadyPlaced
-            ? FLinearColor(0.35f, 0.35f, 0.35f, 0.75f)
-            : BaseCol;
-        const FLinearColor HoverCol = FMath::Lerp(BaseCol, FLinearColor::White, 0.25f);
-        const FLinearColor PressCol = FMath::Lerp(BaseCol, FLinearColor::Black, 0.15f);
+        const FLinearColor NormalCol = FMath::Lerp(BaseCol, WheelCream, 0.23f);
+        const FLinearColor HoverCol = FMath::Lerp(BaseCol, WheelCream, 0.52f);
+        const FLinearColor PressCol = FMath::Lerp(BaseCol, WheelCream, 0.1f);
+        const FLinearColor DisabledCol = FMath::Lerp(FLinearColor(FColor(46, 54, 36)), BaseCol, 0.10f);
+        const bool bCurrentRegion = Colour == CurrentRegion;
 
         FButtonStyle Style;
-        Style.SetNormal(FSlateRoundedBoxBrush(NormalCol, 24.f,
-            Colour == CurrentRegion ? FLinearColor::White : WheelRim,
-            Colour == CurrentRegion ? 3.f : 1.f));
-        Style.SetHovered(FSlateRoundedBoxBrush(HoverCol, 24.f, FLinearColor::White, 3.f));
-        Style.SetPressed(FSlateRoundedBoxBrush(PressCol, 24.f));
-        Style.SetDisabled(FSlateRoundedBoxBrush(NormalCol, 24.f));
+        Style.SetNormal(FSlateRoundedBoxBrush(NormalCol, 19.f, bCurrentRegion ? WheelCream : WheelGold,
+            bCurrentRegion ? 2.5f : 1.f));
+        Style.SetHovered(FSlateRoundedBoxBrush(HoverCol, 19.f, FLinearColor::White, 2.5f));
+        Style.SetPressed(FSlateRoundedBoxBrush(PressCol, 19.f, WheelCream, 1.5f));
+        Style.SetDisabled(FSlateRoundedBoxBrush(DisabledCol, 19.f,
+            bCurrentRegion ? WheelGold : FMath::Lerp(WheelMuted, BaseCol, 0.45f), bCurrentRegion ? 2.f : 1.f));
+        Style.SetNormalPadding(FMargin(4.f));
+        Style.SetPressedPadding(FMargin(4.f, 5.f, 4.f, 3.f));
         Btn->SetStyle(Style);
 
         UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
@@ -101,11 +113,8 @@ void UXiaomaSummonWheel::OpenWheel(const TArray<int32>& PlacedCellByRegion,
         }
         Label->SetText(FText::FromString(Text));
         Label->SetJustification(ETextJustify::Center);
-        FSlateFontInfo Font = Label->GetFont();
-        Font.Size = 15;
-        Font.TypefaceFontName = TEXT("Bold");
-        Label->SetFont(Font);
-        Label->SetColorAndOpacity(FSlateColor(bAlreadyPlaced ? FLinearColor(0.85f, 0.85f, 0.85f) : FLinearColor(0.14f, 0.13f, 0.10f)));
+        Label->SetFont(XiaomaHudFont(Label->GetFont(), 17));
+        Label->SetColorAndOpacity(FSlateColor(bAlreadyPlaced ? WheelCream : WheelInk));
         Btn->AddChild(Label);
         Btn->BindClick();
 
@@ -121,22 +130,19 @@ void UXiaomaSummonWheel::OpenWheel(const TArray<int32>& PlacedCellByRegion,
     UButton* CenterBtn = WidgetTree->ConstructWidget<UButton>();
     CenterButton = CenterBtn;
     FButtonStyle CenterStyle;
-    const FLinearColor CenterCol = bHasPonyAtCurrentCell
-        ? FLinearColor(FColor(219, 108, 102))
-        : FLinearColor(FColor(245, 235, 211));
-    CenterStyle.SetNormal(FSlateRoundedBoxBrush(CenterCol, 42.f, WheelRim, 1.5f));
-    CenterStyle.SetHovered(FSlateRoundedBoxBrush(FMath::Lerp(CenterCol, FLinearColor::White, 0.2f), 42.f));
-    CenterStyle.SetPressed(FSlateRoundedBoxBrush(FMath::Lerp(CenterCol, FLinearColor::Black, 0.15f), 42.f));
+    const FLinearColor CenterCol = bHasPonyAtCurrentCell ? FLinearColor(FColor(136, 66, 52)) : WheelCream;
+    const FLinearColor CenterHover = bHasPonyAtCurrentCell
+        ? FLinearColor(FColor(155, 76, 60)) : FLinearColor(FColor(255, 251, 233));
+    CenterStyle.SetNormal(FSlateRoundedBoxBrush(CenterCol, 46.f, WheelGold, 1.5f));
+    CenterStyle.SetHovered(FSlateRoundedBoxBrush(CenterHover, 46.f, WheelCream, 2.5f));
+    CenterStyle.SetPressed(FSlateRoundedBoxBrush(FMath::Lerp(CenterCol, WheelInk, 0.18f), 46.f, WheelGold, 1.5f));
     CenterBtn->SetStyle(CenterStyle);
 
     UTextBlock* CenterLabel = WidgetTree->ConstructWidget<UTextBlock>();
     CenterLabel->SetText(FText::FromString(bHasPonyAtCurrentCell ? TEXT("请回") : TEXT("取消")));
     CenterLabel->SetJustification(ETextJustify::Center);
-    FSlateFontInfo CFont = CenterLabel->GetFont();
-    CFont.Size = 16;
-    CFont.TypefaceFontName = TEXT("Bold");
-    CenterLabel->SetFont(CFont);
-    CenterLabel->SetColorAndOpacity(FSlateColor(bHasPonyAtCurrentCell ? FLinearColor::White : FLinearColor(FColor(55, 52, 42))));
+    CenterLabel->SetFont(XiaomaHudFont(CenterLabel->GetFont(), 20));
+    CenterLabel->SetColorAndOpacity(FSlateColor(bHasPonyAtCurrentCell ? WheelCream : WheelInk));
     CenterBtn->AddChild(CenterLabel);
     CenterBtn->OnClicked.AddDynamic(this, &UXiaomaSummonWheel::OnCenterClicked);
 

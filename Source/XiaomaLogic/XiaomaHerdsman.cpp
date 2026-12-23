@@ -22,7 +22,16 @@ constexpr float BoardMaxXY = 5.f * HerdsmanCellStep + 36.f;
 constexpr float HerdsmanPlaneZ = 52.f;
 /** 冰上滑行比走路快一点，读起来才像"打滑"，又不至于看不清自己停在哪 */
 constexpr float IceSpeedScale = 1.2f;
-constexpr float SummonPlayRate = 1.5f;
+constexpr float SummonTurnDuration = 0.64f;
+constexpr float SummonDuration = 0.98f;
+// Frame 31 is the Adventurer cast's forward accent in the 74-frame clip.
+constexpr float AdventurerSummonAccentPhase = 31.f / 74.f;
+// The authored B take releases on frame 44 and settles on frame 58 at 24 fps.
+constexpr float WandCastReleaseTime = 43.f / 24.f;
+constexpr float WandCastEndTime = 57.f / 24.f;
+constexpr float WandCastPlayRate = 1.6f;
+const FName WandGripSocket(TEXT("WandGrip"));
+const FName WandGripMorph(TEXT("WandGripRight"));
 constexpr float OriginalSpringMeshScale = 0.48f;
 constexpr float SpringVisualMultiplier = 2.f;
 // Planted-foot speeds from the custom clips baked by prepare_adventurer_herdsman.py.
@@ -140,6 +149,18 @@ void AXiaomaHerdsman::BuildVisuals()
     {
         HerdsmanMesh->SetSkeletalMesh(CharacterMesh);
         HerdsmanMesh->SetRelativeLocation(FVector::ZeroVector);
+        if (bUsingAdventurer && HerdsmanMesh->DoesSocketExist(WandGripSocket)
+            && CharacterMesh->FindMorphTarget(WandGripMorph))
+        {
+            UAnimSequence* WandCast = LoadObject<UAnimSequence>(nullptr,
+                TEXT("/Game/Characters/Adventurer/Spellcast_WandB.Spellcast_WandB"));
+            if (WandCast && WandCast->GetSkeleton() == CharacterMesh->GetSkeleton()
+                && WandCast->GetPlayLength() >= WandCastEndTime - KINDA_SMALL_NUMBER)
+            {
+                SummonAnim = WandCast;
+                bUsingWandCast = true;
+            }
+        }
 
         float YawFix = -90.f;
         const FReferenceSkeleton& RefSkel = CharacterMesh->GetRefSkeleton();
@@ -180,7 +201,7 @@ void AXiaomaHerdsman::BuildVisuals()
         HerdsmanMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 
         const FBoxSphereBounds Bounds = CharacterMesh->GetBounds();
-        UE_LOG(LogTemp, Display, TEXT("HERDSMAN_ASSET_CHECK: Mesh=%s Scale=%.2f OriginZ=%.2f Extent=(%.2f,%.2f,%.2f) Idle=%.2f Walk=%.2f Run=%.2f Slide=%.2f Interact=%.2f Hit=%.2f Cheer=%.2f"),
+        UE_LOG(LogTemp, Display, TEXT("HERDSMAN_ASSET_CHECK: Mesh=%s Scale=%.2f OriginZ=%.2f Extent=(%.2f,%.2f,%.2f) Idle=%.2f Walk=%.2f Run=%.2f Slide=%.2f Interact=%.2f Hit=%.2f Cheer=%.2f Summon=%s CloudDelay=%.3f"),
             *CharacterMesh->GetName(), HerdsmanMesh->GetRelativeScale3D().X, Bounds.Origin.Z,
             Bounds.BoxExtent.X, Bounds.BoxExtent.Y, Bounds.BoxExtent.Z,
             IdleAnim ? IdleAnim->GetPlayLength() : -1.f,
@@ -189,18 +210,22 @@ void AXiaomaHerdsman::BuildVisuals()
             SlideAnim ? SlideAnim->GetPlayLength() : -1.f,
             InteractAnim ? InteractAnim->GetPlayLength() : -1.f,
             HitAnim ? HitAnim->GetPlayLength() : -1.f,
-            CelebrateAnim ? CelebrateAnim->GetPlayLength() : -1.f);
+            CelebrateAnim ? CelebrateAnim->GetPlayLength() : -1.f, *GetNameSafe(SummonAnim.Get()), GetSummonWindupSeconds());
 
         FName WandBone(TEXT("handslot_r"));
         if (bUsingCustomRig)
         {
             WandBone = HerdsmanMesh->DoesSocketExist(TEXT("hand_r")) ? FName(TEXT("hand_r")) : FName(TEXT("hand.r"));
         }
+        if (bUsingWandCast)
+        {
+            WandBone = WandGripSocket;
+        }
         if (Cylinder && Cone && BaseMat && HerdsmanMesh->DoesSocketExist(WandBone))
         {
             Wand = CreateDefaultSubobject<USceneComponent>(TEXT("Wand"));
             Wand->SetupAttachment(HerdsmanMesh, WandBone);
-            if (bUsingAdventurer)
+            if (bUsingAdventurer && !bUsingWandCast)
             {
                 Wand->SetRelativeScale3D(FVector(0.62f));
             }
@@ -218,12 +243,29 @@ void AXiaomaHerdsman::BuildVisuals()
                 Material->SetVectorParameterValue(TEXT("Color"), FLinearColor(Colour));
                 Part->SetMaterial(0, Material);
             };
-            AddWandPart(TEXT("WandHandle"), Cylinder, FVector(0.f, 0.f, 22.f),
-                FVector(0.062f, 0.062f, 0.65f), FRotator::ZeroRotator, FColor(128, 75, 52));
-            AddWandPart(TEXT("WandGemTop"), Cone, FVector(0.f, 0.f, 59.f),
-                FVector(0.16f, 0.16f, 0.14f), FRotator::ZeroRotator, FColor(255, 210, 102));
-            AddWandPart(TEXT("WandGemBottom"), Cone, FVector(0.f, 0.f, 50.f),
-                FVector(0.16f, 0.16f, 0.10f), FRotator(180.f, 0.f, 0.f), FColor(255, 179, 80));
+            if (bUsingWandCast)
+            {
+                AddWandPart(TEXT("WandHandle"), Cylinder, FVector(0.f, 0.f, 8.3f),
+                    FVector(0.021f, 0.021f, 0.30f), FRotator::ZeroRotator, FColor(128, 75, 52));
+                const FColor Brass(221, 158, 69);
+                AddWandPart(TEXT("WandPommel"), Cylinder, FVector(0.f, 0.f, -4.2f),
+                    FVector(0.028f, 0.028f, 0.017f), FRotator::ZeroRotator, Brass);
+                AddWandPart(TEXT("WandCollar"), Cylinder, FVector(0.f, 0.f, 22.f),
+                    FVector(0.026f, 0.026f, 0.017f), FRotator::ZeroRotator, Brass);
+                AddWandPart(TEXT("WandGemTop"), Cone, FVector(0.f, 0.f, 27.6f),
+                    FVector(0.056f, 0.056f, 0.038f), FRotator::ZeroRotator, FColor(168, 105, 235));
+                AddWandPart(TEXT("WandGemBottom"), Cone, FVector(0.f, 0.f, 23.8f),
+                    FVector(0.056f, 0.056f, 0.038f), FRotator(180.f, 0.f, 0.f), FColor(134, 65, 196));
+            }
+            else
+            {
+                AddWandPart(TEXT("WandHandle"), Cylinder, FVector(0.f, 0.f, 22.f),
+                    FVector(0.062f, 0.062f, 0.65f), FRotator::ZeroRotator, FColor(128, 75, 52));
+                AddWandPart(TEXT("WandGemTop"), Cone, FVector(0.f, 0.f, 59.f),
+                    FVector(0.16f, 0.16f, 0.14f), FRotator::ZeroRotator, FColor(255, 210, 102));
+                AddWandPart(TEXT("WandGemBottom"), Cone, FVector(0.f, 0.f, 50.f),
+                    FVector(0.16f, 0.16f, 0.10f), FRotator(180.f, 0.f, 0.f), FColor(255, 179, 80));
+            }
         }
 
         UpdateAnimationState(0.f);
@@ -276,13 +318,21 @@ void AXiaomaHerdsman::TeleportToCell(FIntPoint Cell)
     // 死亡重生、撤销、读档都是直接把主角搬回格心，别把上一段的滑行状态带过来
     bSliding = false;
     SlideDir = FVector2D::ZeroVector;
-    SummonAnimRemaining = 0.f;
-    SummonWindupRemaining = 0.f;
+    if (AnimState == EHerdsmanAnimState::Summon)
+    {
+        StopSummon();
+        UpdateAnimationState(0.f);
+    }
 }
 
 void AXiaomaHerdsman::PlayInteractAnim()
 {
     InteractAnimRemaining = 0.55f;
+}
+
+float AXiaomaHerdsman::GetSummonWindupSeconds() const
+{
+    return bUsingWandCast ? WandCastReleaseTime / WandCastPlayRate : SummonWindupSeconds;
 }
 
 void AXiaomaHerdsman::PlaySummonAnim()
@@ -292,18 +342,74 @@ void AXiaomaHerdsman::PlaySummonAnim()
         PlayInteractAnim();
         return;
     }
+    StopSummon();
     InteractAnimRemaining = 0.f;
-    SummonAnimRemaining = SummonAnim->GetPlayLength() / SummonPlayRate;
-    SummonWindupRemaining = FMath::Min(SummonAnimRemaining, SummonWindupSeconds);
-    if (AnimState == EHerdsmanAnimState::Summon)
-    {
-        AnimState = EHerdsmanAnimState::None;
-    }
+    SummonAnimRemaining = bUsingWandCast ? WandCastEndTime / WandCastPlayRate : SummonDuration;
     UpdateAnimationState(0.f);
+}
+
+void AXiaomaHerdsman::UpdateSummonPose()
+{
+    if (bUsingWandCast)
+    {
+        HerdsmanMesh->SetPosition(WandCastEndTime - SummonAnimRemaining * WandCastPlayRate, false);
+        return;
+    }
+
+    const float Elapsed = SummonDuration - SummonAnimRemaining;
+    const float Turn = FMath::SmoothStep(0.f, SummonTurnDuration, Elapsed);
+    VisualRoot->SetRelativeRotation(FRotator(0.f, 360.f * Turn, 0.f));
+
+    const float RecoveryDuration = SummonDuration - SummonWindupSeconds;
+    const float ReleasePhase = Elapsed < SummonWindupSeconds
+        ? 0.5f * Elapsed / SummonWindupSeconds
+        : 0.5f + 0.5f * (Elapsed - SummonWindupSeconds) / RecoveryDuration;
+    const float Lift = FMath::Square(FMath::Sin(PI * ReleasePhase));
+    if (Wand)
+    {
+        // Swing the tip up and across the body around the grip on the right hand.
+        const float Sweep = FMath::Sin(2.f * PI * ReleasePhase);
+        const float Roll = 36.f * Sweep * FMath::Square(Sweep) - 62.f * Lift;
+        Wand->SetRelativeRotation(FRotator(54.f * Lift, 0.f, Roll));
+    }
+
+    // Retiming keeps the staff's forward accent aligned with cloud release.
+    const float AccentPhase = bUsingAdventurerRig ? AdventurerSummonAccentPhase : 0.5f;
+    const float ClipPhase = ReleasePhase < 0.5f
+        ? FMath::Lerp(0.f, AccentPhase, 2.f * ReleasePhase)
+        : FMath::Lerp(AccentPhase, 1.f, 2.f * ReleasePhase - 1.f);
+    HerdsmanMesh->SetPosition(ClipPhase * SummonAnim->GetPlayLength(), false);
+}
+
+void AXiaomaHerdsman::StopSummon(bool bKeepFacing)
+{
+    SummonAnimRemaining = 0.f;
+    if (AnimState != EHerdsmanAnimState::Summon)
+    {
+        return;
+    }
+
+    if (bKeepFacing)
+    {
+        // An interrupted turn hands its current heading back to locomotion.
+        SetActorRotation(GetActorQuat() * VisualRoot->GetRelativeRotation().Quaternion());
+    }
+    VisualRoot->SetRelativeRotation(FRotator::ZeroRotator);
+    if (Wand)
+    {
+        Wand->SetRelativeRotation(FRotator::ZeroRotator);
+        Wand->SetVisibility(false, true);
+    }
+    if (bUsingWandCast)
+    {
+        HerdsmanMesh->SetMorphTarget(WandGripMorph, 0.f);
+    }
+    AnimState = EHerdsmanAnimState::None;
 }
 
 void AXiaomaHerdsman::PlayHitAnim()
 {
+    StopSummon();
     HitAnimRemaining = 0.65f;
     AXiaomaParticleBurst::SpawnBurst(GetWorld(), GetActorLocation() + FVector(0.f, 0.f, 48.f),
         FLinearColor(1.0f, 0.78f, 0.22f), 14, 0.11f, 160.f, 180.f, 400.f, 0.55f);
@@ -311,6 +417,7 @@ void AXiaomaHerdsman::PlayHitAnim()
 
 void AXiaomaHerdsman::PlayCelebrateAnim()
 {
+    StopSummon();
     bCelebrating = true;
     AnimState = EHerdsmanAnimState::None;
     UpdateAnimationState(0.f);
@@ -320,8 +427,7 @@ void AXiaomaHerdsman::ClearCelebrateAnim()
 {
     bCelebrating = false;
     InteractAnimRemaining = 0.f;
-    SummonAnimRemaining = 0.f;
-    SummonWindupRemaining = 0.f;
+    StopSummon();
     HitAnimRemaining = 0.f;
     AnimState = EHerdsmanAnimState::None;
     UpdateAnimationState(0.f);
@@ -338,13 +444,13 @@ void AXiaomaHerdsman::UpdateAnimationState(float GroundSpeed)
     {
         Desired = EHerdsmanAnimState::Celebrate;
     }
+    else if (SummonAnimRemaining > 0.f && SummonAnim)
+    {
+        Desired = EHerdsmanAnimState::Summon;
+    }
     else if (HitAnimRemaining > 0.f && HitAnim && (!bUsingAdventurerRig || GroundSpeed < 1.f))
     {
         Desired = EHerdsmanAnimState::Hit;
-    }
-    else if (SummonAnimRemaining > 0.f && SummonAnim && GroundSpeed < 1.f && !bSliding)
-    {
-        Desired = EHerdsmanAnimState::Summon;
     }
     else if (InteractAnimRemaining > 0.f && InteractAnim && (!bUsingAdventurerRig || GroundSpeed < 1.f))
     {
@@ -406,7 +512,13 @@ void AXiaomaHerdsman::UpdateAnimationState(float GroundSpeed)
         break;
     case EHerdsmanAnimState::Summon:
         HerdsmanMesh->PlayAnimation(SummonAnim, false);
-        HerdsmanMesh->SetPlayRate(SummonPlayRate);
+        if (bUsingWandCast)
+        {
+            HerdsmanMesh->SetMorphTarget(WandGripMorph, 1.f);
+        }
+        // Use the same clock as the cloud release, including across retries.
+        HerdsmanMesh->SetPlayRate(0.f);
+        UpdateSummonPose();
         break;
     case EHerdsmanAnimState::Slide:
         HerdsmanMesh->PlayAnimation(SlideAnim, true);
@@ -538,8 +650,19 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
 
-    SummonAnimRemaining = FMath::Max(0.f, SummonAnimRemaining - DeltaSeconds);
-    SummonWindupRemaining = FMath::Max(0.f, SummonWindupRemaining - DeltaSeconds);
+    const bool bCasting = AnimState == EHerdsmanAnimState::Summon;
+    if (bCasting)
+    {
+        SummonAnimRemaining -= DeltaSeconds;
+        if (SummonAnimRemaining <= 0.f)
+        {
+            StopSummon(false);
+        }
+        else
+        {
+            UpdateSummonPose();
+        }
+    }
     if (BoostRemaining > 0.f)
     {
         BoostRemaining = FMath::Max(0.f, BoostRemaining - DeltaSeconds);
@@ -555,13 +678,13 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
 
     const float Speed = BaseMoveSpeed * (bSliding ? IceSpeedScale : 1.f)
         * (BoostRemaining > 0.f ? 1.5f : 1.f);
-    FVector2D Dir = bMovementEnabled && SummonWindupRemaining <= 0.f ? PendingInput : FVector2D::ZeroVector;
+    FVector2D Dir = bMovementEnabled && !bCasting ? PendingInput : FVector2D::ZeroVector;
     if (Dir.SizeSquared() > 1.f)
     {
         Dir.Normalize();
     }
     // 滑行期间玩家的输入不生效：方向锁死在踩上冰面那一刻
-    if (bSliding)
+    if (bSliding && !bCasting)
     {
         Dir = SlideDir;
     }
@@ -597,7 +720,6 @@ void AXiaomaHerdsman::Tick(float DeltaSeconds)
         if (bMoved)
         {
             GroundSpeed = FVector::Dist2D(Next, Loc) / FMath::Max(DeltaSeconds, UE_SMALL_NUMBER);
-            SummonAnimRemaining = 0.f;
             Next.Z = HerdsmanPlaneZ;
             SetActorLocation(Next);
         }

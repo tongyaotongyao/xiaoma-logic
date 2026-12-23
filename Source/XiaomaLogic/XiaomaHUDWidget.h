@@ -9,6 +9,9 @@ class AXiaomaGameMode;
 class UCanvasPanel;
 class UTextBlock;
 class UVerticalBox;
+struct FSlateFontInfo;
+
+FSlateFontInfo XiaomaHudFont(const FSlateFontInfo& DefaultFont, int32 Size);
 
 UCLASS()
 class XIAOMALOGIC_API UXiaomaLevelButton : public UButton
@@ -41,7 +44,8 @@ protected:
 
 private:
     UTextBlock* AddText(UVerticalBox* Parent, const FString& Text, int32 FontSize, FLinearColor Colour);
-    UButton* AddButton(UVerticalBox* Parent, const FString& Text, bool bPrimary = false);
+    UButton* AddButton(UVerticalBox* Parent, const FString& Text, bool bPrimary = false,
+        const FString& Key = FString(), bool bSelected = false);
     UVerticalBox* MakePanel(UCanvasPanel* Root, const FVector2D& Position,
         const FVector2D& Size, const FVector2D& Anchor, const FVector2D& Alignment);
     void BuildMenu(UCanvasPanel* Root);

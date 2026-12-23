@@ -55,6 +55,7 @@ struct FXiaomaUndoSnapshot
     TArray<uint8> Cells;
     FIntPoint HerdsmanCell = FIntPoint(5, 0);
     int32 StepCount = 0;
+    int32 SummonsUsed = 0;
     int32 Lives = 3;
     int32 HintTokens = 0;
     bool bHasClover = false;
@@ -138,6 +139,9 @@ public:
     int32 GetContinueLevel() const;
     int32 GetLives() const { return CurrentLives; }
     int32 GetStepCount() const { return StepCount; }
+    static int32 GetSummonLimitForLevel(int32 LevelNumber);
+    int32 GetSummonLimit() const { return GetSummonLimitForLevel(GetLevelNumber()); }
+    int32 GetSummonsRemaining() const { return FMath::Max(0, GetSummonLimit() - SummonsUsed); }
     int32 GetParSteps() const;
     int32 GetHintTokens() const { return HintTokens; }
     bool HasClover() const { return bHasClover; }
@@ -164,7 +168,7 @@ public:
 
 private:
     void SetScreen(EXiaomaScreen NewScreen);
-    void RefreshBoardAndUI(bool bAnimatePonies = true, int32 AnimatedCell = INDEX_NONE);
+    void RefreshBoardAndUI(bool bAnimatePonies = true, int32 AnimatedCell = INDEX_NONE, float CastWindup = -1.f);
     void SaveProgress();
     /** 把当前进行中的对局状态写进 Progress（只在 Playing 且关卡有效时生效） */
     void CaptureActiveRound();
@@ -221,6 +225,7 @@ private:
     int32 StepCount = 0;
     int32 HintTokens = 0;
     int32 HintsUsed = 0;
+    int32 SummonsUsed = 0;
     int32 WrongAttempts = 0;
     int32 LastEarnedStars = 3;
     int32 PettedMask = 0;

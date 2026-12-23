@@ -1,6 +1,7 @@
 """使用 Blender 4.0 生成高平滑度、细分曲面、精致双色配色的六色风格化 Q 版小马 GLB 模型。"""
 
 import sys
+from functools import partial
 from math import cos, pi, sin, sqrt
 from pathlib import Path
 
@@ -55,6 +56,90 @@ PALETTE = {
         "saddle": (0.12, 0.60, 0.46, 1.0),
         "blush": (0.96, 0.70, 0.74, 1.0),
     },
+}
+
+# Torso width/length/depth, neck width/depth, leg thickness, hoof width/depth,
+# and ear width/height. Joint centers and the hoof sole stay in the gait rig.
+PROPORTIONS = {
+    "Blue":   ((1.12, 0.96, 1.14), (1.08, 1.02), 1.08, (1.10, 1.02), (1.15, 0.85)),
+    "Brown":  ((1.22, 1.10, 1.05), (1.20, 1.08), 1.15, (1.15, 1.14), (1.10, 0.96)),
+    "Pink":   ((1.00, 0.90, 1.06), (0.98, 1.00), 1.00, (0.98, 0.94), (0.98, 1.13)),
+    "Red":    ((0.93, 1.08, 0.92), (0.95, 1.10), 0.96, (0.96, 1.06), (0.90, 1.08)),
+    "Yellow": ((1.16, 0.97, 1.17), (1.10, 1.00), 1.10, (1.12, 1.08), (1.13, 0.92)),
+    "Mint":   ((0.98, 1.01, 0.98), (0.97, 1.05), 0.98, (0.97, 1.00), (0.92, 1.19)),
+}
+
+# Mane locks and tails use swept elliptical sections, with one station per
+# (side, back, height, half-width, half-depth) in Blender metres.
+LOCKS = {
+    "Blue": (
+        [(0, -0.79, 1.43, .06, .06), (-.04, -.66, 1.59, .19, .14),
+         (.01, -.43, 1.61, .23, .16), (.02, -.23, 1.41, .17, .13), (0, -.16, 1.22, .07, .07)],
+    ),
+    "Brown": (
+        [(0, -.79, 1.48, .07, .06), (.04, -.57, 1.57, .21, .13),
+         (.13, -.32, 1.50, .19, .15), (.21, -.22, 1.24, .15, .11), (.18, -.19, 1.09, .03, .03)],
+        [(-.08, -.54, 1.51, .07, .05), (-.17, -.31, 1.43, .15, .11),
+         (-.25, -.25, 1.25, .11, .10), (-.28, -.29, 1.12, .02, .03)],
+    ),
+    "Pink": (
+        [(-.15, -.80, 1.40, .04, .04), (-.09, -.74, 1.55, .16, .12),
+         (.13, -.65, 1.55, .18, .13), (.28, -.63, 1.42, .13, .10), (.24, -.67, 1.34, .03, .03)],
+        [(0, -.51, 1.51, .11, .09), (-.11, -.29, 1.51, .17, .11),
+         (-.24, -.21, 1.35, .13, .11), (-.24, -.27, 1.24, .09, .08), (-.18, -.34, 1.24, .02, .02)],
+    ),
+    "Red": (
+        [(0, -.77, 1.42, .09, .06), (0, -.67, 1.61, .15, .13),
+         (0, -.51, 1.73, .15, .15), (.01, -.30, 1.79, .12, .10), (.035, -.12, 1.86, .016, .018)],
+        [(0, -.52, 1.53, .09, .07), (0, -.32, 1.57, .18, .13),
+         (.03, -.12, 1.58, .12, .11), (.04, -.005, 1.66, .014, .016)],
+        [(0, -.39, 1.40, .11, .07), (0, -.22, 1.39, .15, .11), (.035, -.07, 1.44, .025, .03)],
+    ),
+    "Yellow": (
+        [(-.20, -.72, 1.48, .04, .04), (-.13, -.60, 1.61, .14, .11),
+         (0, -.47, 1.58, .22, .12), (.01, -.26, 1.42, .14, .12), (.02, -.18, 1.26, .05, .04)],
+        [(.02, -.72, 1.48, .05, .04), (.12, -.67, 1.57, .13, .12),
+         (.24, -.61, 1.54, .10, .08), (.33, -.55, 1.52, .025, .025)],
+    ),
+    "Mint": (
+        [(-.11, -.79, 1.45, .04, .03), (.02, -.66, 1.54, .16, .09),
+         (.18, -.49, 1.56, .19, .085), (.29, -.31, 1.53, .14, .08), (.35, -.20, 1.48, .016, .016)],
+        [(0, -.54, 1.53, .06, .045), (-.14, -.40, 1.51, .15, .08),
+         (-.24, -.25, 1.43, .15, .07), (-.33, -.16, 1.36, .020, .020)],
+    ),
+}
+TAILS = {
+    "Blue": (
+        [(0, 0, 0, .10, .09), (0, .14, .08, .14, .12), (0, .29, .20, .18, .15),
+         (-.02, .41, .21, .15, .16), (-.02, .47, .17, .06, .06)],
+    ),
+    "Brown": (
+        [(0, 0, 0, .13, .10), (0, .20, .04, .17, .13),
+         (-.06, .32, -.14, .17, .13), (-.10, .39, -.33, .14, .12), (-.09, .54, -.43, .03, .04)],
+        [(0, .15, .02, .10, .09), (.085, .29, -.13, .11, .10),
+         (.11, .38, -.31, .10, .09), (.18, .49, -.38, .024, .028)],
+    ),
+    "Pink": (
+        [(0, 0, 0, .105, .09), (0, .15, .13, .155, .12),
+         (.02, .31, .21, .125, .11), (.045, .51, .12, .095, .09),
+         (.08, .51, -.09, .085, .08), (.10, .34, -.15, .07, .07), (.12, .27, -.015, .023, .023)],
+    ),
+    "Red": (
+        [(0, 0, 0, .11, .10), (0, .17, .12, .16, .13),
+         (0, .31, .29, .17, .14), (.045, .49, .40, .11, .11), (.09, .67, .43, .016, .016)],
+        [(0, .15, .10, .11, .09), (-.06, .35, .18, .13, .09),
+         (-.16, .52, .22, .09, .075), (-.20, .64, .30, .014, .016)],
+    ),
+    "Yellow": (
+        [(0, 0, 0, .095, .08), (0, .16, .10, .12, .095),
+         (0, .26, .23, .14, .12), (0, .30, .31, .10, .09)],
+    ),
+    "Mint": (
+        [(0, 0, 0, .10, .08), (-.07, .18, .05, .14, .08),
+         (-.19, .33, .20, .20, .09), (-.27, .47, .24, .14, .07), (-.27, .62, .23, .016, .017)],
+        [(0, .04, 0, .10, .075), (.12, .19, .02, .15, .08),
+         (.21, .36, -.06, .17, .085), (.21, .48, -.10, .10, .06), (.15, .59, -.16, .017, .017)],
+    ),
 }
 
 
@@ -113,6 +198,56 @@ def mesh_part(name, vertices, faces, mat):
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(obj)
     return finalize_part(obj, mat, 0)
+
+
+def swept_lock(name, stations, mat, origin=(0, 0, 0)):
+    centers = [Vector(point[:3]) + Vector(origin) for point in stations]
+    sections = []
+    for i in range(len(stations) - 1):
+        a, b, c, d = (centers[j] for j in (max(0, i - 1), i, i + 1, min(i + 2, len(centers) - 1)))
+        for step in range(6):
+            t = step / 6
+            center = b + 0.5 * t * ((c - a) + t * (
+                2 * a - 5 * b + 4 * c - d + t * (3 * b - 3 * c + d - a)))
+            radii = tuple((1 - t) * p + t * q for p, q in zip(stations[i][3:], stations[i + 1][3:]))
+            sections.append((center, *radii))
+    sections.append((centers[-1], *stations[-1][3:]))
+
+    sides = 14
+    vertices, faces = [], []
+    for i, (center, width, depth) in enumerate(sections):
+        direction = (sections[min(i + 1, len(sections) - 1)][0] - sections[max(0, i - 1)][0]).normalized()
+        side = Vector((1, 0, 0))
+        side = (side - direction * side.dot(direction)).normalized()
+        cross = direction.cross(side)
+        for edge in range(sides):
+            angle = 2 * pi * edge / sides
+            vertices.append(center + side * (cos(angle) * width) + cross * (sin(angle) * depth))
+            if i:
+                start = (i - 1) * sides
+                following = (edge + 1) % sides
+                faces.append((start + edge, start + following, start + sides + following, start + sides + edge))
+    faces.extend((tuple(reversed(range(sides))), tuple(range(len(vertices) - sides, len(vertices)))))
+    return mesh_part(name, vertices, faces, mat)
+
+
+def add_split_hair(parts, name, mat, rump_length):
+    parts.extend(swept_lock(f"Mane_{index}", stations, mat) for index, stations in enumerate(LOCKS[name]))
+    anchor = (0, .35 + .21 * rump_length, .89)
+    parts.extend(swept_lock(f"Tail_{index}", stations, mat, anchor)
+                 for index, stations in enumerate(TAILS[name]))
+    if name == "Blue":
+        for index, (x, y, z, radius) in enumerate((
+            (-.12, .33, .17, .13), (.12, .33, .17, .13), (0, .36, .29, .14), (0, .47, .19, .12),
+        )):
+            parts.append(sphere(f"TailPuff_{index}", (x, anchor[1] + y, anchor[2] + z),
+                                (radius, radius, radius), mat, subsurf=0))
+    if name == "Yellow":
+        for index in range(5):
+            angle = index * 2 * pi / 5
+            parts.append(sphere(f"TailPetal_{index}",
+                                (.13 * cos(angle), anchor[1] + .29 + .13 * sin(angle), anchor[2] + .32),
+                                (.115, .115, .12), mat, subsurf=0))
 
 
 def eye_surface(head):
@@ -196,48 +331,72 @@ def build(name, scheme, split=False):
     dark = material("Pony_Eye", (0.04, 0.04, 0.07, 1.0), roughness=0.12)
 
     parts = []
+    torso, neck, leg, hoof_scale, ear = PROPORTIONS[name] if split else (
+        (1, 1, 1), (1, 1), 1, (1, 1), (1, 1))
+    body_sphere = partial(sphere, segments=24, rings=16, subsurf=0) if split else sphere
+    cheek_sphere = partial(sphere, segments=16, rings=10, subsurf=0) if split else sphere
+
+    def body_size(x, y, z):
+        return x * torso[0], y * torso[1], z * torso[2]
+
     # 1. 圆润躯干 + 饱满臀部与胸口
-    parts.append(sphere("Body", (0, 0.04, 0.70), (0.37, 0.54, 0.35), coat))
-    parts.append(sphere("Chest", (0, -0.32, 0.74), (0.31, 0.26, 0.30), coat))
-    parts.append(sphere("Rump", (0, 0.36, 0.72), (0.34, 0.28, 0.31), coat))
+    parts.append(body_sphere("Body", (0, 0.04, 0.70), body_size(0.37, 0.54, 0.35), coat))
+    parts.append(body_sphere("Chest", (0, -0.32, 0.74), body_size(0.31, 0.26, 0.30), coat))
+    parts.append(body_sphere("Rump", (0, 0.36, 0.72), body_size(0.34, 0.28, 0.31), coat))
 
     # 2. 颈部 + 精致彩色颈部丝带围巾
-    parts.append(sphere("Neck", (0, -0.36, 0.88), (0.27, 0.26, 0.38), coat, rot=(0.24, 0, 0)))
+    parts.append(body_sphere("Neck", (0, -0.36, 0.88), (0.27 * neck[0], 0.26 * neck[0], 0.38 * neck[1]),
+                             coat, rot=(0.24, 0, 0)))
     bpy.ops.mesh.primitive_torus_add(
         major_radius=0.265, minor_radius=0.055,
         major_segments=32, minor_segments=14,
         location=(0, -0.35, 0.84), rotation=(0.32, 0, 0)
     )
-    parts.append(finalize_part(bpy.context.object, saddle, 1))
+    bpy.context.object.scale = (neck[0], neck[0], 1)
+    parts.append(finalize_part(bpy.context.object, saddle, int(not split)))
     # 丝带前方金色小铃铛/徽扣
-    parts.append(sphere("RibbonBell", (0, -0.60, 0.76), (0.068, 0.068, 0.068), trim, segments=20, rings=14, subsurf=1))
+    parts.append(body_sphere("RibbonBell", (0, -0.60, 0.76), (0.068, 0.068, 0.068),
+                             trim, segments=20, rings=14, subsurf=int(not split)))
 
     # 3. 精致圆润小马鞍 + 金色鞍边
-    parts.append(sphere("SaddlePad", (0, 0.06, 0.84), (0.39, 0.33, 0.23), saddle))
-    parts.append(sphere("SaddleTrim", (0, 0.06, 0.82), (0.405, 0.345, 0.16), trim))
+    parts.append(body_sphere("SaddlePad", (0, 0.06, 0.84), body_size(0.39, 0.33, 0.23), saddle))
+    parts.append(body_sphere("SaddleTrim", (0, 0.06, 0.82), body_size(0.405, 0.345, 0.16), trim))
 
     # 4. Q版圆润头部 + 奶油口鼻 + 可爱腮红
     head_shell = sphere("Head", (0, -0.54, 1.20), (0.36, 0.33, 0.34), coat)
     parts.append(head_shell)
     parts.append(sphere("Muzzle", (0, -0.83, 1.07), (0.25, 0.19, 0.165), muzzle))
     for sx in (-1, 1):
-        parts.append(sphere("Blush", (sx * 0.25, -0.76, 1.11), (0.085, 0.045, 0.055), blush, segments=18, rings=12, subsurf=1))
+        parts.append(cheek_sphere("Blush", (sx * 0.25, -0.76, 1.11), (0.085, 0.045, 0.055), blush))
 
     # 5. 四肢与圆润小蹄子
     for x in (-0.23, 0.23):
         for y in (-0.30, 0.38):
-            parts.append(rounded_limb("Leg", (x, y, 0.35), 0.125, 0.10, 0.56, coat))
-            parts.append(sphere("Hoof", (x, y - 0.02, 0.085), (0.145, 0.16, 0.10), hoof, segments=22, rings=14, subsurf=1))
+            limb = rounded_limb("Leg", (x, y, 0.35), 0.125, 0.10, 0.56, coat, vertices=12 if split else 16)
+            limb.scale = (leg, leg, 1)
+            parts.append(limb)
+            # Preserve the evaluated hoof height even with the lower-cost sphere.
+            hoof_z = 0.0991334 if split else 0.10
+            parts.append(body_sphere("Hoof", (x, y - 0.02, 0.085),
+                                     (0.145 * hoof_scale[0], 0.16 * hoof_scale[1], hoof_z),
+                                     hoof, segments=22, rings=14, subsurf=int(not split)))
 
     # 6. 尖圆双耳（含内耳浅色）+ 亮眼
     for sx in (-1, 1):
         x = sx * 0.23
-        parts.append(rounded_limb("EarOuter", (x, -0.50, 1.50), 0.115, 0.032, 0.28, coat, rot=(-0.12, sx * 0.18, 0)))
-        parts.append(rounded_limb("EarInner", (x * 0.96, -0.535, 1.49), 0.072, 0.018, 0.21, muzzle, rot=(-0.12, sx * 0.18, 0)))
+        parts.append(rounded_limb("EarOuter", (x, -0.50, 1.50), 0.115 * ear[0], 0.032 * ear[0],
+                                  0.28 * ear[1], coat, rot=(-0.12, sx * 0.18, 0), subsurf=int(not split)))
+        parts.append(rounded_limb("EarInner", (x * 0.96, -0.535, 1.49), 0.072 * ear[0], 0.018 * ear[0],
+                                  0.21 * ear[1], muzzle, rot=(-0.12, sx * 0.18, 0), subsurf=int(not split)))
         if not split:
             parts.append(sphere("EyeWhite", (x * 1.14, -0.80, 1.24), (0.086, 0.042, 0.105), white, segments=20, rings=14, subsurf=1))
             parts.append(sphere("Pupil", (x * 1.15, -0.835, 1.24), (0.050, 0.028, 0.072), dark, segments=18, rings=12, subsurf=1))
             parts.append(sphere("Sparkle", (x * 1.15 - 0.018, -0.858, 1.275), (0.018, 0.014, 0.022), white, segments=14, rings=10, subsurf=0))
+
+    if split:
+        add_split_hair(parts, name, mane, torso[1])
+        export_split(name, parts, head_shell, white, dark)
+        return
 
     # 7. 多簇波浪状蓬松鬃毛（刘海 + 颈背鬃毛）
     mane_clusters = [
@@ -260,10 +419,6 @@ def build(name, scheme, split=False):
     ]
     for idx, (loc, scl, rot) in enumerate(tail_clusters):
         parts.append(sphere(f"Tail_{idx}", loc, scl, mane, rot=rot))
-
-    if split:
-        export_split(name, parts, head_shell, white, dark)
-        return
 
     piece = join_parts(parts)
     piece.name = f"SM_Pony_{name}"
@@ -384,9 +539,7 @@ def export_split(name, parts, head_shell, white, dark):
     body, head = [], []
     for part in parts:
         role = part.name.split(".")[0]
-        if role in {"Head", "Muzzle", "Blush", "EarOuter", "EarInner"} or (
-            role.startswith("Mane_") and role != "Mane_5"
-        ):
+        if role in {"Head", "Muzzle", "Blush", "EarOuter", "EarInner"} or role.startswith("Mane_"):
             head.append(part)
         else:
             body.append(part)

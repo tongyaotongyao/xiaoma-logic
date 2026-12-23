@@ -22,6 +22,11 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/SkyLight.h"
+#include "EngineUtils.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/PostProcessVolume.h"
 #include "GameFramework/GameUserSettings.h"
@@ -51,8 +56,8 @@ constexpr float EffectsGain = 0.68f;
 constexpr float MusicCutoffHz = 3400.f;
 constexpr float AmbientCutoffHz = 2800.f;
 constexpr float EffectsCutoffHz = 2500.f;
-constexpr float PastureBloomMedium = 0.34f;
-constexpr float PastureBloomHigh = 0.52f;
+constexpr float PastureBloomMedium = 0.46f;
+constexpr float PastureBloomHigh = 0.63f;
 
 UAudioComponent* PlaySoftSound2D(const UObject* Context, USoundBase* Sound, float Gain,
     float Pitch, float CutoffHz, bool bAutoDestroy)
@@ -76,6 +81,44 @@ APostProcessVolume* ApplyStylizedAtmosphere(UWorld* World)
     {
         return nullptr;
     }
+    ADirectionalLight* Sun = nullptr;
+    for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+    {
+        UDirectionalLightComponent* Light = It->FindComponentByClass<UDirectionalLightComponent>();
+        if (Light && Light->CastShadows && (!Sun || Light->Intensity > Sun->FindComponentByClass<UDirectionalLightComponent>()->Intensity))
+        {
+            Sun = *It;
+        }
+    }
+    if (Sun)
+    {
+        UDirectionalLightComponent* Light = Sun->FindComponentByClass<UDirectionalLightComponent>();
+        if (Light->Mobility != EComponentMobility::Movable)
+        {
+            Light->SetMobility(EComponentMobility::Movable);
+        }
+        FRotator Angle = Sun->GetActorRotation();
+        Angle.Pitch = -35.f;
+        Sun->SetActorRotation(Angle);
+        Light->SetUseTemperature(false);
+        Light->SetLightColor(FLinearColor(1.0f, 0.76f, 0.43f), true);
+        Light->SetIntensity(4.1f);
+        UE_LOG(LogTemp, Display, TEXT("PASTURE_SUN: pitch %.1f, lux %.2f, color %s"),
+            Sun->GetActorRotation().Pitch, Light->Intensity, *Light->GetLightColor().ToString());
+    }
+    for (TActorIterator<ASkyLight> It(World); It; ++It)
+    {
+        if (USkyLightComponent* Fill = It->GetLightComponent())
+        {
+            if (Fill->Mobility == EComponentMobility::Static)
+            {
+                Fill->SetMobility(EComponentMobility::Stationary);
+            }
+            Fill->SetLightColor(FLinearColor(1.0f, 0.93f, 0.77f));
+            Fill->SetIntensity(1.34f);
+        }
+    }
+
     APostProcessVolume* PPV = World->SpawnActor<APostProcessVolume>(FVector(280.f, 280.f, 200.f), FRotator::ZeroRotator);
     if (PPV)
     {
@@ -84,17 +127,17 @@ APostProcessVolume* ApplyStylizedAtmosphere(UWorld* World)
         PPV->Settings.bOverride_BloomIntensity = true;
         PPV->Settings.BloomIntensity = PastureBloomHigh;
         PPV->Settings.bOverride_BloomThreshold = true;
-        PPV->Settings.BloomThreshold = 0.68f;
+        PPV->Settings.BloomThreshold = 0.83f;
         PPV->Settings.bOverride_ColorSaturation = true;
-        PPV->Settings.ColorSaturation = FVector4(1.01f, 1.01f, 1.01f, 1.0f);
+        PPV->Settings.ColorSaturation = FVector4(1.015f, 1.005f, 0.99f, 1.0f);
         PPV->Settings.bOverride_ColorContrast = true;
         PPV->Settings.ColorContrast = FVector4(0.98f, 0.98f, 0.98f, 1.0f);
         PPV->Settings.bOverride_ColorGainShadows = true;
-        PPV->Settings.ColorGainShadows = FVector4(1.06f, 1.035f, 1.00f, 1.0f);
+        PPV->Settings.ColorGainShadows = FVector4(1.06f, 1.048f, 0.98f, 1.0f);
         PPV->Settings.bOverride_ColorGainMidtones = true;
-        PPV->Settings.ColorGainMidtones = FVector4(1.055f, 1.018f, 0.96f, 1.0f);
+        PPV->Settings.ColorGainMidtones = FVector4(1.075f, 1.04f, 0.93f, 1.0f);
         PPV->Settings.bOverride_ColorGainHighlights = true;
-        PPV->Settings.ColorGainHighlights = FVector4(1.06f, 1.02f, 0.92f, 1.0f);
+        PPV->Settings.ColorGainHighlights = FVector4(1.085f, 1.035f, 0.90f, 1.0f);
         PPV->Settings.bOverride_VignetteIntensity = true;
         PPV->Settings.VignetteIntensity = 0.22f;
         PPV->Settings.bOverride_DepthOfFieldFocalDistance = true;
@@ -396,6 +439,15 @@ int32 AXiaomaGameMode::GetContinueLevel() const
 {
     return Progress ? Progress->GetContinueLevel(Levels.Num()) : 1;
 }
+int32 AXiaomaGameMode::GetSummonLimitForLevel(int32 LevelNumber)
+{
+    if (LevelNumber <= 5)
+    {
+        return 20;
+    }
+    return LevelNumber <= 10 ? 18 : 16;
+}
+
 int32 AXiaomaGameMode::GetParSteps() const
 {
     const FXiaomaLevel* Level = GetCurrentLevel();
@@ -622,6 +674,7 @@ void AXiaomaGameMode::CaptureActiveRound()
     Progress->ActiveCells = Cells;
     Progress->ActiveStepCount = StepCount;
     Progress->ActiveHintsUsed = HintsUsed;
+    Progress->ActiveSummonsUsed = SummonsUsed;
     Progress->ActiveWrongAttempts = WrongAttempts;
     Progress->ActiveHintTokens = HintTokens;
     Progress->ActivePettedMask = PettedMask;
@@ -657,6 +710,7 @@ void AXiaomaGameMode::RestoreActiveRound(const FXiaomaLevel& Level)
         return;
     }
     StepCount = FMath::Max(0, Progress->ActiveStepCount);
+    SummonsUsed = FMath::Clamp(Progress->ActiveSummonsUsed, 0, GetSummonLimit());
     HintTokens = FMath::Max(0, Progress->ActiveHintTokens);
     PettedMask = Progress->ActivePettedMask;
     bHasClover = Progress->ActiveHasClover;
@@ -669,6 +723,7 @@ void AXiaomaGameMode::RestoreActiveRound(const FXiaomaLevel& Level)
         Progress->ClearActiveRound();
         ResetBoard();
         StepCount = 0;
+        SummonsUsed = 0;
         HintTokens = 0;
         PettedMask = 0;
         bHasClover = false;
@@ -1269,6 +1324,7 @@ void AXiaomaGameMode::StartLevel(int32 LevelNumber)
     Progress->LastPlayedLevel = LevelNumber;
 
     HintsUsed = bResume ? Progress->ActiveHintsUsed : 0;
+    SummonsUsed = 0;
     WrongAttempts = bResume ? Progress->ActiveWrongAttempts : 0;
     CurrentLives = bResume ? FMath::Clamp(Progress->Lives, 1, 5) : Level.Adventure.StartLives;
     StepCount = 0;
@@ -1382,6 +1438,7 @@ void AXiaomaGameMode::PushUndoSnapshot()
     Snap.Cells = Cells;
     Snap.HerdsmanCell = Herdsman ? Herdsman->GetCurrentCell() : FIntPoint(5, 0);
     Snap.StepCount = StepCount;
+    Snap.SummonsUsed = SummonsUsed;
     Snap.Lives = CurrentLives;
     Snap.HintTokens = HintTokens;
     Snap.bHasClover = bHasClover;
@@ -1763,13 +1820,28 @@ void AXiaomaGameMode::OnWheelSelectColour(int32 ColourIndex)
         return;
     }
 
+    if (GetSummonsRemaining() == 0)
+    {
+        StatusMessage = TEXT("召唤次数已用完，可以撤销或重开本关");
+        if (GameWidget) GameWidget->Refresh();
+        return;
+    }
+
+    if (Board && Board->RequestRestingPonyExit(ColourIndex))
+    {
+        StatusMessage = TEXT("小马在休息中");
+        if (GameWidget) GameWidget->Refresh();
+        return;
+    }
+
     PushUndoSnapshot();
     Cells[Idx] = 2;
+    ++SummonsUsed;
     Herdsman->PlaySummonAnim();
     PlayFeedback(TEXT("Place"));
     StatusMessage = TEXT("已召唤小马入驻当前格");
     NotifyMechanismsBoardChanged();
-    RefreshBoardAndUI(true, Idx);
+    RefreshBoardAndUI(true, Idx, Herdsman->GetSummonWindupSeconds());
     SaveProgress();
 }
 
@@ -1789,7 +1861,7 @@ void AXiaomaGameMode::OnWheelRecall()
         PlaySFX(TEXT("SFX_UIClick"), true);
         StatusMessage = TEXT("已请回小马到待命区");
         NotifyMechanismsBoardChanged();
-        RefreshBoardAndUI(true, Idx);
+        RefreshBoardAndUI(true, Idx, Herdsman->GetSummonWindupSeconds());
         SaveProgress();
     }
 }
@@ -2181,6 +2253,7 @@ void AXiaomaGameMode::Undo()
     PlaySFX(TEXT("SFX_UIClick"), true);
     Cells = Snap.Cells;
     StepCount = Snap.StepCount;
+    SummonsUsed = Snap.SummonsUsed;
     CurrentLives = Snap.Lives;
     HintTokens = Snap.HintTokens;
     bHasClover = Snap.bHasClover;
@@ -2230,14 +2303,21 @@ void AXiaomaGameMode::UseHint()
     const FIntPoint Cell = FXiaomaPuzzle::FindHint(*Level, Cells);
     if (Cell.X >= 0)
     {
+        const int32 Index = Cell.X * FXiaomaPuzzle::Size + Cell.Y;
+        if (Board && Board->RequestRestingPonyExit(Level->Regions[Index]))
+        {
+            StatusMessage = TEXT("小马在休息中");
+            if (GameWidget) GameWidget->Refresh();
+            return;
+        }
         PushUndoSnapshot();
         --HintTokens;
-        Cells[Cell.X * FXiaomaPuzzle::Size + Cell.Y] = 2;
+        Cells[Index] = 2;
         ++HintsUsed;
         PlayFeedback(TEXT("Place"));
         StatusMessage = FString::Printf(TEXT("消耗 1 颗提示星：第 %d 行，第 %d 列"), Cell.X + 1, Cell.Y + 1);
         NotifyMechanismsBoardChanged();
-        RefreshBoardAndUI(true, Cell.X * FXiaomaPuzzle::Size + Cell.Y);
+        RefreshBoardAndUI(true, Index);
         SaveProgress();
     }
 }
@@ -2330,6 +2410,7 @@ void AXiaomaGameMode::RestartLevel()
     StepCount = 0;
     HintTokens = 0;
     HintsUsed = 0;
+    SummonsUsed = 0;
     WrongAttempts = 0;
     PettedMask = 0;
     bHasClover = false;
@@ -2361,11 +2442,11 @@ void AXiaomaGameMode::NextLevel()
     }
 }
 
-void AXiaomaGameMode::RefreshBoardAndUI(bool bAnimatePonies, int32 AnimatedCell)
+void AXiaomaGameMode::RefreshBoardAndUI(bool bAnimatePonies, int32 AnimatedCell, float CastWindup)
 {
     if (Board && GetCurrentLevel())
     {
-        Board->RefreshBoard(*GetCurrentLevel(), Cells, bAnimatePonies, AnimatedCell);
+        Board->RefreshBoard(*GetCurrentLevel(), Cells, bAnimatePonies, AnimatedCell, CastWindup);
     }
     if (GameWidget)
     {

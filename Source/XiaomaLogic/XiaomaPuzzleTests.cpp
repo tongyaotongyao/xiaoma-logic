@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "XiaomaPuzzle.h"
+#include "XiaomaGameMode.h"
+#include "Kismet/GameplayStatics.h"
 #include "XiaomaSaveGame.h"
 #include "Misc/AutomationTest.h"
 
@@ -22,6 +24,9 @@ bool FXiaomaPuzzleTest::RunTest(const FString& Parameters)
     {
         const FString Prefix = FString::Printf(TEXT("Level %d"), Level.Id);
         TestEqual(Prefix + TEXT(" unique solution"), FXiaomaPuzzle::CountSolutions(Level), 1);
+        const int32 ExpectedSummonLimit = Level.Id <= 5 ? 20 : (Level.Id <= 10 ? 18 : 16);
+        TestEqual(Prefix + TEXT(" summon limit"), AXiaomaGameMode::GetSummonLimitForLevel(Level.Id),
+            ExpectedSummonLimit);
 
         TestTrue(Prefix + TEXT(" no initial ponies"), Level.Givens.IsEmpty());
         TArray<uint8> Cells;
@@ -61,6 +66,7 @@ bool FXiaomaPuzzleTest::RunTest(const FString& Parameters)
     Save->ActiveLevel = 3;
     Save->ActiveCells.Init(2, 36);
     Save->ActiveStepCount = 12;
+    Save->ActiveSummonsUsed = 8;
     Save->ActiveHerdsmanCell = FIntPoint(2, 3);
     Save->ActiveMechanismStates = {5, 1, 0, 0, 0, 0};
     Save->MigrateLevelRevision();
@@ -70,6 +76,7 @@ bool FXiaomaPuzzleTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Old mechanism states discarded"), Save->ActiveMechanismStates.IsEmpty());
     TestTrue(TEXT("Old herdsman cell discarded"), Save->ActiveHerdsmanCell.X < 0);
     TestEqual(TEXT("Old step count discarded"), Save->ActiveStepCount, 0);
+    TestEqual(TEXT("Old summon count discarded"), Save->ActiveSummonsUsed, 0);
     TestEqual(TEXT("Unlocked levels preserved"), Save->UnlockedLevel, 4);
     TestEqual(TEXT("Affection preserved"), Save->Affection, 15);
     TestEqual(TEXT("Stars preserved"), Save->StarsByLevel[1], 2);
@@ -79,6 +86,16 @@ bool FXiaomaPuzzleTest::RunTest(const FString& Parameters)
     Save->ActiveCells.Init(0, 36);
     Save->ActiveCells[3] = 2;
     Save->ActiveStepCount = 7;
+    Save->ActiveSummonsUsed = 3;
+    TArray<uint8> SlotBytes;
+    if (TestTrue(TEXT("A round with used summons can be serialized"), UGameplayStatics::SaveGameToMemory(Save, SlotBytes)))
+    {
+        const UXiaomaSaveGame* Loaded = Cast<UXiaomaSaveGame>(UGameplayStatics::LoadGameFromMemory(SlotBytes));
+        if (TestNotNull(TEXT("The round can be read back"), Loaded))
+        {
+            TestEqual(TEXT("Remaining summons are based on the saved counter"), Loaded->ActiveSummonsUsed, 3);
+        }
+    }
     Save->MigrateLevelRevision();
     TestTrue(TEXT("New round still resumable"), Save->bHasActiveRound);
     TestEqual(TEXT("New player move preserved"), Save->ActiveCells[3], uint8(2));

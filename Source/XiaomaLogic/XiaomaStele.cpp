@@ -100,7 +100,7 @@ void AXiaomaStele::SetupStele(const FXiaomaSteleDef& InDef, const FVector& World
     UMaterialInterface* Wood = MakeFinish(FColor(151, 103, 66));
     UMaterialInterface* Maple = MakeFinish(FColor(209, 159, 99));
     UMaterialInterface* Parchment = MakeFinish(FColor(244, 223, 173));
-    UMaterialInterface* Ink = MakeFinish(FColor(124, 103, 65));
+    UMaterialInterface* InscriptionMaterial = MakeFinish(FColor(124, 103, 65));
 
     FitPart(StandMesh, FVector(0.f, RearOffset, FloorTop + 3.f), FVector(38.f, 24.f, 6.f), Stone);
     for (float Side : {-1.f, 1.f})
@@ -116,7 +116,7 @@ void AXiaomaStele::SetupStele(const FXiaomaSteleDef& InDef, const FVector& World
     for (int32 Line = 0; Line < 3; ++Line)
     {
         AddPart(PlaqueCenter + Slant.RotateVector(FVector(Line == 2 ? -5.f : 0.f, 5.f - Line * 5.f, 3.9f)),
-            FVector(Line == 2 ? 18.f : 28.f, 1.5f, 0.55f), Ink, Slant);
+            FVector(Line == 2 ? 18.f : 28.f, 1.5f, 0.55f), InscriptionMaterial, Slant);
     }
 
     UStaticMesh* Star = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/HintStar.HintStar"));

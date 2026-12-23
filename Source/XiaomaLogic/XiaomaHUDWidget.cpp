@@ -10,6 +10,7 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/NativeWidgetHost.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/Slider.h"
@@ -18,35 +19,124 @@
 #include "Components/UniformGridPanel.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Components/WrapBox.h"
+#include "Fonts/CompositeFont.h"
+#include "HAL/PlatformMisc.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/Paths.h"
+#include "Rendering/DrawElements.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SLeafWidget.h"
 
 namespace
 {
 const FLinearColor Paper(FColor(255, 243, 210));
-const FLinearColor Ink(FColor(44, 61, 34));
-const FLinearColor Muted(FColor(224, 219, 183));
+const FLinearColor Ink(FColor(43, 49, 28));
+const FLinearColor Muted(FColor(230, 223, 190));
 const FLinearColor Gold(FColor(255, 223, 156));
-const FLinearColor CreamLine(FColor(247, 232, 189));
-const FLinearColor GlassTint(FColor(31, 46, 34, 172));
-const FLinearColor GlassRim(FColor(255, 242, 204, 226));
-const FLinearColor GlassHalo(FColor(255, 213, 139, 86));
+const FLinearColor GlassTint(FColor(40, 51, 29, 196));
+const FLinearColor GlassRim(FColor(242, 220, 170, 213));
+const FLinearColor TextShadow(FColor(20, 26, 14, 216));
 
-void StyleButton(UButton& Button, bool bPrimary)
+class SGoldDivider : public SLeafWidget
 {
-    const FLinearColor Normal = bPrimary ? Paper : FLinearColor(FColor(70, 86, 46, 239));
-    const FLinearColor Hover = bPrimary ? FLinearColor(FColor(255, 251, 230)) : FLinearColor(FColor(89, 104, 57));
-    const FLinearColor Pressed = bPrimary ? FLinearColor(FColor(225, 208, 160)) : FLinearColor(FColor(52, 69, 34));
-    const float Outline = bPrimary ? 2.f : 1.f;
+public:
+    SLATE_BEGIN_ARGS(SGoldDivider) {}
+    SLATE_END_ARGS()
+
+    void Construct(const FArguments&) {}
+
+private:
+    FVector2D ComputeDesiredSize(float) const override { return FVector2D(0.f, 2.f); }
+
+    int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&,
+        FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle&, bool) const override
+    {
+        const float Width = Geometry.GetLocalSize().X;
+        FSlateDrawElement::MakeGradient(Elements, Layer, Geometry.ToPaintGeometry(), {
+            FSlateGradientStop(FVector2f(0.f, 0.f), FLinearColor(Gold.R, Gold.G, Gold.B, 0.f)),
+            FSlateGradientStop(FVector2f(Width * 0.35f, 0.f), Gold),
+            FSlateGradientStop(FVector2f(Width, 0.f), FLinearColor(Gold.R, Gold.G, Gold.B, 0.f))
+        }, Orient_Vertical);
+        return Layer;
+    }
+};
+
+void StyleLabel(UTextBlock& Label, int32 Size, const FLinearColor& Colour, bool bLightText = true)
+{
+    Label.SetFont(XiaomaHudFont(Label.GetFont(), Size));
+    Label.SetColorAndOpacity(FSlateColor(Colour));
+    if (bLightText)
+    {
+        Label.SetShadowOffset(FVector2D(0.f, 1.f));
+        Label.SetShadowColorAndOpacity(TextShadow);
+    }
+}
+
+UBorder* MakeKeycap(UWidgetTree& Tree, const FString& Key, float MaxLabelWidth)
+{
+    UBorder* Cap = Tree.ConstructWidget<UBorder>();
+    Cap->SetBrush(FSlateRoundedBoxBrush(FLinearColor(FColor(245, 230, 183)), 5.f,
+        FLinearColor(FColor(255, 248, 222)), 1.f));
+    Cap->SetPadding(FMargin(6.f, 3.f));
+    UTextBlock* Label = Tree.ConstructWidget<UTextBlock>();
+    Label->SetText(FText::FromString(Key));
+    Label->SetJustification(ETextJustify::Center);
+    Label->SetWrapTextAt(MaxLabelWidth);
+    Label->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
+    StyleLabel(*Label, 14, Ink, false);
+    Cap->AddChild(Label);
+    return Cap;
+}
+
+void StyleButton(UButton& Button, bool bPrimary, bool bSelected = false)
+{
+    const FLinearColor Normal = bPrimary ? Paper :
+        (bSelected ? FLinearColor(FColor(94, 101, 50)) : FLinearColor(FColor(63, 77, 42, 247)));
+    const FLinearColor Hover = bPrimary ? FLinearColor(FColor(255, 251, 230)) : FLinearColor(FColor(83, 99, 51));
+    const FLinearColor Pressed = bPrimary ? FLinearColor(FColor(235, 211, 152)) : FLinearColor(FColor(48, 61, 30));
     FButtonStyle Style;
-    Style.SetNormal(FSlateRoundedBoxBrush(Normal, 12.f, GlassRim, Outline));
-    Style.SetHovered(FSlateRoundedBoxBrush(Hover, 11.f, Paper, Outline));
-    Style.SetPressed(FSlateRoundedBoxBrush(Pressed, 11.f, CreamLine, Outline));
+    Style.SetNormal(FSlateRoundedBoxBrush(Normal, 11.f, bPrimary || bSelected ? Gold : GlassRim,
+        bPrimary || bSelected ? 1.5f : 1.f));
+    Style.SetHovered(FSlateRoundedBoxBrush(Hover, 11.f, Paper, 2.f));
+    Style.SetPressed(FSlateRoundedBoxBrush(Pressed, 11.f, Gold, 1.5f));
     Style.SetDisabled(FSlateRoundedBoxBrush(FLinearColor(FColor(54, 66, 36)), 11.f,
         FLinearColor(FColor(156, 152, 109)), 1.f));
     Style.SetNormalPadding(FMargin(10.f, 7.f));
     Style.SetPressedPadding(FMargin(10.f, 8.f, 10.f, 6.f));
     Button.SetStyle(Style);
 }
+}
+
+FSlateFontInfo XiaomaHudFont(const FSlateFontInfo& DefaultFont, int32 Size)
+{
+#if PLATFORM_WINDOWS
+    static const TSharedPtr<const FCompositeFont> SerifFont = [&DefaultFont]() -> TSharedPtr<const FCompositeFont>
+    {
+        const FString Path = FPlatformMisc::GetEnvironmentVariable(TEXT("WINDIR")) / TEXT("Fonts/simsun.ttc");
+        if (!FPaths::FileExists(Path))
+        {
+            return nullptr;
+        }
+        auto Font = MakeShared<FCompositeFont>(NAME_None, Path, EFontHinting::Default, EFontLoadingPolicy::Stream);
+        if (const FCompositeFont* Fallback = DefaultFont.GetCompositeFont())
+        {
+            Font->FallbackTypeface.Typeface = Fallback->DefaultTypeface;
+        }
+        return Font;
+    }();
+    if (SerifFont.IsValid())
+    {
+        return FSlateFontInfo(SerifFont, Size);
+    }
+#endif
+    FSlateFontInfo Font = DefaultFont;
+    Font.Size = Size;
+    if (Size >= 24)
+    {
+        Font.TypefaceFontName = TEXT("Bold");
+    }
+    return Font;
 }
 
 void UXiaomaHUDWidget::SetGame(AXiaomaGameMode* InGame)
@@ -136,32 +226,39 @@ UTextBlock* UXiaomaHUDWidget::AddText(UVerticalBox* Parent, const FString& Text,
 {
     UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
     Label->SetText(FText::FromString(Text));
-    FSlateFontInfo Font = Label->GetFont();
-    Font.Size = FontSize;
-    if (FontSize >= 24)
-    {
-        Font.TypefaceFontName = TEXT("Bold");
-    }
-    Label->SetFont(Font);
-    Label->SetColorAndOpacity(FSlateColor(Colour));
+    StyleLabel(*Label, FontSize, Colour);
     Label->SetAutoWrapText(true);
     UVerticalBoxSlot* BoxSlot = Parent->AddChildToVerticalBox(Label);
     BoxSlot->SetPadding(FMargin(0.f, 4.f));
     return Label;
 }
 
-UButton* UXiaomaHUDWidget::AddButton(UVerticalBox* Parent, const FString& Text, bool bPrimary)
+UButton* UXiaomaHUDWidget::AddButton(UVerticalBox* Parent, const FString& Text, bool bPrimary,
+    const FString& Key, bool bSelected)
 {
     UButton* Button = WidgetTree->ConstructWidget<UButton>();
-    StyleButton(*Button, bPrimary);
+    StyleButton(*Button, bPrimary, bSelected);
     UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
     Label->SetText(FText::FromString(Text));
     Label->SetJustification(ETextJustify::Center);
-    FSlateFontInfo Font = Label->GetFont();
-    Font.Size = bPrimary ? 21 : 18;
-    Label->SetFont(Font);
-    Label->SetColorAndOpacity(FSlateColor(bPrimary ? Ink : Paper));
-    Button->AddChild(Label);
+    StyleLabel(*Label, bPrimary ? 22 : 18, bPrimary ? Ink : Paper, !bPrimary);
+    if (Key.IsEmpty())
+    {
+        Button->AddChild(Label);
+    }
+    else
+    {
+        UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+        Row->SetVisibility(ESlateVisibility::HitTestInvisible);
+        UHorizontalBoxSlot* CapSlot = Row->AddChildToHorizontalBox(MakeKeycap(*WidgetTree, Key, 52.f));
+        CapSlot->SetPadding(FMargin(0.f, 0.f, 7.f, 0.f));
+        CapSlot->SetVerticalAlignment(VAlign_Center);
+        Label->SetAutoWrapText(true);
+        UHorizontalBoxSlot* LabelSlot = Row->AddChildToHorizontalBox(Label);
+        LabelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        LabelSlot->SetVerticalAlignment(VAlign_Center);
+        Button->AddChild(Row);
+    }
     UVerticalBoxSlot* BoxSlot = Parent->AddChildToVerticalBox(Button);
     BoxSlot->SetPadding(FMargin(0.f, 3.f));
     Button->OnHovered.AddDynamic(this, &UXiaomaHUDWidget::OnUIHoverAudio);
@@ -232,15 +329,6 @@ UVerticalBox* UXiaomaHUDWidget::MakePanel(UCanvasPanel* Root,
     const FVector2D& Position, const FVector2D& Size,
     const FVector2D& Anchor, const FVector2D& Alignment)
 {
-    UBorder* Shadow = WidgetTree->ConstructWidget<UBorder>();
-    Shadow->SetBrush(FSlateRoundedBoxBrush(FLinearColor(FColor(35, 30, 20, 24)), 21.f));
-    Shadow->SetVisibility(ESlateVisibility::HitTestInvisible);
-    UCanvasPanelSlot* ShadowSlot = Root->AddChildToCanvas(Shadow);
-    ShadowSlot->SetAnchors(FAnchors(Anchor.X, Anchor.Y));
-    ShadowSlot->SetAlignment(Alignment);
-    ShadowSlot->SetPosition(Position + FVector2D(0.f, 6.f));
-    ShadowSlot->SetSize(Size);
-
     UOverlay* Glass = WidgetTree->ConstructWidget<UOverlay>();
     Glass->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     auto AddGlassLayer = [Glass](UWidget* Layer)
@@ -250,10 +338,20 @@ UVerticalBox* UXiaomaHUDWidget::MakePanel(UCanvasPanel* Root,
         Slot->SetVerticalAlignment(VAlign_Fill);
         return Slot;
     };
-    UBorder* Halo = WidgetTree->ConstructWidget<UBorder>();
-    Halo->SetBrush(FSlateRoundedBoxBrush(FLinearColor::Transparent, 22.f, GlassHalo, 5.f));
-    Halo->SetVisibility(ESlateVisibility::HitTestInvisible);
-    AddGlassLayer(Halo)->SetPadding(FMargin(-4.f));
+    auto AddFrame = [&](const FSlateRoundedBoxBrush& Brush, float Inset)
+    {
+        UBorder* Frame = WidgetTree->ConstructWidget<UBorder>();
+        Frame->SetBrush(Brush);
+        Frame->SetVisibility(ESlateVisibility::HitTestInvisible);
+        AddGlassLayer(Frame)->SetPadding(FMargin(Inset));
+        return Frame;
+    };
+    AddFrame(FSlateRoundedBoxBrush(FLinearColor(FColor(19, 22, 12, 68)), 19.f), 0.f)
+        ->SetRenderTranslation(FVector2D(0.f, 4.f));
+    AddFrame(FSlateRoundedBoxBrush(FLinearColor::Transparent, 22.f,
+        FLinearColor(FColor(255, 221, 149, 22)), 2.f), -4.f);
+    AddFrame(FSlateRoundedBoxBrush(FLinearColor::Transparent, 20.f,
+        FLinearColor(FColor(255, 225, 163, 49)), 2.f), -2.f);
 
     // Limit live blur to the larger panels. Compact HUD controls use the tint and rim.
     if (Size.Y >= 160.f && Game.IsValid() && Game->GetActiveQualityPreset() > 0)
@@ -266,7 +364,7 @@ UVerticalBox* UXiaomaHUDWidget::MakePanel(UCanvasPanel* Root,
     }
 
     UBorder* Border = WidgetTree->ConstructWidget<UBorder>();
-    Border->SetBrush(FSlateRoundedBoxBrush(GlassTint, 18.f, GlassRim, 2.f));
+    Border->SetBrush(FSlateRoundedBoxBrush(GlassTint, 18.f, GlassRim, 1.25f));
     Border->SetPadding(FMargin(17.f, 12.f));
     Border->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     USizeBox* FrameSize = WidgetTree->ConstructWidget<USizeBox>();
@@ -274,6 +372,8 @@ UVerticalBox* UXiaomaHUDWidget::MakePanel(UCanvasPanel* Root,
     FrameSize->SetMinDesiredHeight(Size.Y);
     FrameSize->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     AddGlassLayer(Border);
+    AddFrame(FSlateRoundedBoxBrush(FLinearColor::Transparent, 15.f,
+        FLinearColor(FColor(255, 242, 199, 43)), 1.f), 3.f);
     FrameSize->AddChild(Glass);
     UCanvasPanelSlot* CanvasSlot = Root->AddChildToCanvas(FrameSize);
     CanvasSlot->SetAnchors(FAnchors(Anchor.X, Anchor.Y));
@@ -460,26 +560,45 @@ void UXiaomaHUDWidget::BuildGameHUD(UCanvasPanel* Root)
     const int32 ChestTotal = Game->GetChestCount();
     UVerticalBox* Panel = MakePanel(Root, FVector2D(22.f, 21.f), FVector2D(290.f, ChestTotal > 0 ? 193.f : 166.f),
         FVector2D::ZeroVector, FVector2D::ZeroVector);
-    AddText(Panel, FString::Printf(TEXT("第 %02d 关"), Game->GetLevelNumber()), 15, Gold);
-    AddText(Panel, TEXT("午后牧场"), 31, Paper);
-    UBorder* Divider = WidgetTree->ConstructWidget<UBorder>();
-    Divider->SetBrushColor(CreamLine);
-    Divider->SetPadding(FMargin(0.f, 0.5f));
+    AddText(Panel, FString::Printf(TEXT("第 %02d 关"), Game->GetLevelNumber()), 16, Gold);
+    AddText(Panel, TEXT("午后牧场"), 32, Paper);
+    UNativeWidgetHost* Divider = WidgetTree->ConstructWidget<UNativeWidgetHost>();
+    Divider->SetContent(SNew(SGoldDivider));
     Divider->SetVisibility(ESlateVisibility::HitTestInvisible);
-    Panel->AddChildToVerticalBox(Divider)->SetPadding(FMargin(0.f, 2.f));
+    Panel->AddChildToVerticalBox(Divider)->SetPadding(FMargin(0.f, 1.f, 0.f, 3.f));
     FString Hearts;
     for (int32 Life = 0; Life < Game->GetLives(); ++Life)
     {
         Hearts += TEXT("♥");
     }
-    StepsLabel = AddText(Panel, FString::Printf(TEXT("%s  │  步数 %d / %d"),
-        *Hearts, Game->GetStepCount(), Game->GetParSteps()), 17, Paper);
+    UHorizontalBox* Progress = WidgetTree->ConstructWidget<UHorizontalBox>();
+    Panel->AddChildToVerticalBox(Progress)->SetPadding(FMargin(0.f, 2.f));
+    UTextBlock* LifeLabel = WidgetTree->ConstructWidget<UTextBlock>();
+    LifeLabel->SetText(FText::FromString(Hearts));
+    FSlateFontInfo LifeFont = LifeLabel->GetFont();
+    LifeFont.Size = 17;
+    LifeLabel->SetFont(LifeFont);
+    LifeLabel->SetColorAndOpacity(FSlateColor(FLinearColor(FColor(255, 188, 160))));
+    LifeLabel->SetShadowOffset(FVector2D(0.f, 1.f));
+    LifeLabel->SetShadowColorAndOpacity(TextShadow);
+    Progress->AddChildToHorizontalBox(LifeLabel)->SetVerticalAlignment(VAlign_Center);
+    UTextBlock* StepText = WidgetTree->ConstructWidget<UTextBlock>();
+    StepText->SetText(FText::FromString(FString::Printf(TEXT("步数 %d / %d"), Game->GetStepCount(), Game->GetParSteps())));
+    StyleLabel(*StepText, 17, Paper);
+    UHorizontalBoxSlot* StepSlot = Progress->AddChildToHorizontalBox(StepText);
+    StepSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    StepSlot->SetHorizontalAlignment(HAlign_Right);
+    StepSlot->SetVerticalAlignment(VAlign_Center);
+    StepsLabel = StepText;
+    AddText(Panel, FString::Printf(TEXT("召唤 %d / %d"), Game->GetSummonsRemaining(),
+        Game->GetSummonLimit()), 16, Gold);
     UHorizontalBox* Counters = WidgetTree->ConstructWidget<UHorizontalBox>();
     Panel->AddChildToVerticalBox(Counters)->SetPadding(FMargin(0.f, 3.f));
     auto AddCounter = [&](const TCHAR* Name, int32 Value)
     {
         UBorder* Chip = WidgetTree->ConstructWidget<UBorder>();
-        Chip->SetBrush(FSlateRoundedBoxBrush(FLinearColor(FColor(63, 79, 43)), 8.f, CreamLine, 1.f));
+        Chip->SetBrush(FSlateRoundedBoxBrush(FLinearColor(FColor(69, 82, 45, 224)), 7.f,
+            FLinearColor(FColor(244, 225, 176, 110)), 1.f));
         Chip->SetPadding(FMargin(3.f, 0.f));
         UHorizontalBoxSlot* Slot = Counters->AddChildToHorizontalBox(Chip);
         Slot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -508,22 +627,22 @@ void UXiaomaHUDWidget::BuildGameHUD(UCanvasPanel* Root)
         LastAnimAffection = Game->GetAffection();
         LastAnimStreak = Game->GetWinStreak();
     }
-    const FString KInteract = Game->GetKeyForAction(EXiaomaBindAction::Interact).GetDisplayName().ToString();
-    const FString KMark = Game->GetKeyForAction(EXiaomaBindAction::Mark).GetDisplayName().ToString();
-    const FString KOverview = Game->GetKeyForAction(EXiaomaBindAction::Overview).GetDisplayName().ToString();
-    const FString KHint = Game->GetKeyForAction(EXiaomaBindAction::Hint).GetDisplayName().ToString();
-    const FString KUndo = Game->GetKeyForAction(EXiaomaBindAction::Undo).GetDisplayName().ToString();
+    const FString KInteract = Game->GetKeyForAction(EXiaomaBindAction::Interact).GetDisplayName(false).ToString();
+    const FString KMark = Game->GetKeyForAction(EXiaomaBindAction::Mark).GetDisplayName(false).ToString();
+    const FString KOverview = Game->GetKeyForAction(EXiaomaBindAction::Overview).GetDisplayName(false).ToString();
+    const FString KHint = Game->GetKeyForAction(EXiaomaBindAction::Hint).GetDisplayName(false).ToString();
+    const FString KUndo = Game->GetKeyForAction(EXiaomaBindAction::Undo).GetDisplayName(false).ToString();
 
     const FVector2D BottomLeft(0.f, 1.f);
     const FVector2D BottomRight(1.f, 1.f);
     const FVector2D TopRight(1.f, 0.f);
-    UVerticalBox* Actions = MakePanel(Root, FVector2D(22.f, -20.f), FVector2D(166.f, 151.f),
+    UVerticalBox* Actions = MakePanel(Root, FVector2D(22.f, -20.f), FVector2D(186.f, 151.f),
         BottomLeft, BottomLeft);
-    UButton* UndoButton = AddButton(Actions, FString::Printf(TEXT("%s   撤销"), *KUndo));
+    UButton* UndoButton = AddButton(Actions, TEXT("撤销"), false, KUndo);
     UndoButton->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnUndo);
     UndoButton->SetIsEnabled(Game->CanUndo());
-    AddButton(Actions, TEXT("R   重开"))->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRestart);
-    AddButton(Actions, FString::Printf(TEXT("%s   提示 × %d"), *KHint, Game->GetHintTokens()))
+    AddButton(Actions, TEXT("重开"), false, TEXT("R"))->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnRestart);
+    AddButton(Actions, FString::Printf(TEXT("提示 × %d"), Game->GetHintTokens()), false, KHint)
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnHint);
 
     UVerticalBox* Submit = MakePanel(Root, FVector2D(-22.f, -20.f), FVector2D(193.f, 69.f),
@@ -532,32 +651,61 @@ void UXiaomaHUDWidget::BuildGameHUD(UCanvasPanel* Root)
 
     UVerticalBox* TopActions = MakePanel(Root, FVector2D(-22.f, 21.f), FVector2D(163.f, 110.f),
         TopRight, TopRight);
-    AddButton(TopActions, TEXT("Esc   暂停"))->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnPause);
-    AddButton(TopActions, bShowLegend ? TEXT("收起图例") : TEXT("六色图例"))
+    AddButton(TopActions, TEXT("暂停"), false, TEXT("Esc"))->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnPause);
+    AddButton(TopActions, bShowLegend ? TEXT("收起图鉴") : TEXT("六色图鉴"), false, FString(), bShowLegend)
         ->OnClicked.AddDynamic(this, &UXiaomaHUDWidget::OnToggleLegend);
     if (bShowLegend)
     {
         const TCHAR* Names[] = {TEXT("蓝色"), TEXT("棕色"), TEXT("粉色"), TEXT("红色"), TEXT("黄色"), TEXT("薄荷色")};
         for (int32 Colour = 0; Colour < UE_ARRAY_COUNT(Names); ++Colour)
         {
-            AddText(TopActions, FString::Printf(TEXT("●  %s"), Names[Colour]), 16,
-                FMath::Lerp(XiaomaPalette::Regions[Colour], Paper, 0.48f));
+            UHorizontalBox* Entry = WidgetTree->ConstructWidget<UHorizontalBox>();
+            UBorder* Swatch = WidgetTree->ConstructWidget<UBorder>();
+            Swatch->SetBrush(FSlateRoundedBoxBrush(XiaomaPalette::Regions[Colour], 6.f, GlassRim, 1.f));
+            Swatch->SetPadding(FMargin(6.f));
+            UHorizontalBoxSlot* SwatchSlot = Entry->AddChildToHorizontalBox(Swatch);
+            SwatchSlot->SetVerticalAlignment(VAlign_Center);
+            SwatchSlot->SetPadding(FMargin(8.f, 0.f, 9.f, 0.f));
+            UTextBlock* Name = WidgetTree->ConstructWidget<UTextBlock>();
+            Name->SetText(FText::FromString(Names[Colour]));
+            StyleLabel(*Name, 16, Paper);
+            Entry->AddChildToHorizontalBox(Name)->SetVerticalAlignment(VAlign_Center);
+            TopActions->AddChildToVerticalBox(Entry)->SetPadding(FMargin(0.f, 3.f));
         }
     }
 
     const FVector2D BottomCenter(0.5f, 1.f);
-    UVerticalBox* Controls = MakePanel(Root, FVector2D(0.f, -20.f), FVector2D(614.f, 47.f),
+    UVerticalBox* Controls = MakePanel(Root, FVector2D(0.f, -20.f), FVector2D(614.f, 50.f),
         BottomCenter, BottomCenter);
     const FString& Message = Game->GetStatusMessage();
     if (!Message.IsEmpty() && !Message.StartsWith(TEXT("WASD 移动，")))
     {
         AddText(Controls, Message, 15, Gold)->SetJustification(ETextJustify::Center);
     }
-    const FString InteractHelp = Game->GetSummonMode() == EXiaomaSummonMode::HoldWheel
-        ? FString::Printf(TEXT("%s 交互 / 长按召唤"), *KInteract)
-        : FString::Printf(TEXT("%s 交互 / 召唤"), *KInteract);
-    AddText(Controls, FString::Printf(TEXT("WASD 移动  │  %s  │  %s 标记  │  %s 全局视角"),
-        *InteractHelp, *KMark, *KOverview), 16, Paper)->SetJustification(ETextJustify::Center);
+    UWrapBox* KeyRow = WidgetTree->ConstructWidget<UWrapBox>();
+    KeyRow->SetExplicitWrapSize(true);
+    KeyRow->SetWrapSize(580.f);
+    KeyRow->SetInnerSlotPadding(FVector2D(16.f, 6.f));
+    KeyRow->SetHorizontalAlignment(HAlign_Center);
+    KeyRow->SetVisibility(ESlateVisibility::HitTestInvisible);
+    Controls->AddChildToVerticalBox(KeyRow);
+    auto AddControl = [&](const FString& Key, const TCHAR* Action)
+    {
+        UHorizontalBox* Group = WidgetTree->ConstructWidget<UHorizontalBox>();
+        UHorizontalBoxSlot* CapSlot = Group->AddChildToHorizontalBox(MakeKeycap(*WidgetTree, Key, 140.f));
+        CapSlot->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
+        CapSlot->SetVerticalAlignment(VAlign_Center);
+        UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
+        Label->SetText(FText::FromString(Action));
+        StyleLabel(*Label, 16, Paper);
+        Group->AddChildToHorizontalBox(Label)->SetVerticalAlignment(VAlign_Center);
+        KeyRow->AddChildToWrapBox(Group);
+    };
+    AddControl(TEXT("WASD"), TEXT("移动"));
+    AddControl(KInteract, Game->GetSummonMode() == EXiaomaSummonMode::HoldWheel
+        ? TEXT("交互 / 长按召唤") : TEXT("交互 / 召唤"));
+    AddControl(KMark, TEXT("标记"));
+    AddControl(KOverview, TEXT("全局视角"));
 }
 
 void UXiaomaHUDWidget::BuildOverlay(UCanvasPanel* Root,

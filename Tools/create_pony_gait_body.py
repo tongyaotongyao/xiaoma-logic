@@ -1,4 +1,4 @@
-"""Add the four-leg gait skin to the original pony GLB using only Python 3."""
+"""Add the existing four-leg gait skin to each split pony body using Python 3."""
 
 import json
 import struct
@@ -7,8 +7,7 @@ from pathlib import Path
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "Content/ImportSource/Ponies"
-NAME = "SM_PonyGaitBody"
-MATERIAL_PREFIX = "Pony_Blue_"
+COLORS = ("Blue", "Brown", "Pink", "Red", "Yellow", "Mint")
 MATERIALS = ("Coat", "Saddle", "Trim", "Hoof", "Mane")
 # glTF coordinates in metres (X, up, forward). Unreal swaps the last two axes.
 PIVOTS = {
@@ -135,21 +134,26 @@ def skin_primitive(document, data, primitive, material, positions, indices):
     attributes["WEIGHTS_0"] = append_accessor(document, data, weights, "VEC4", 5126, "4f", 34962)
 
 
-def main():
-    document, data = read_glb(SOURCE / "Pony_Blue_Body.glb")
-    require(document["nodes"] == [{"mesh": 0, "name": "Pony_Blue_Body"}]
+def skin_body(color):
+    source_name = f"Pony_{color}_Body"
+    name = f"SK_PonyGaitBody_{color}"
+    document, data = read_glb(SOURCE / f"{source_name}.glb")
+    require(document["nodes"] == [{"mesh": 0, "name": source_name}]
             and len(document["meshes"]) == 1 and len(document["buffers"]) == 1
-            and document["buffers"][0]["byteLength"] == len(data),
-            "Expected the original untransformed pony body with one embedded mesh")
-    require(tuple(mat["name"] for mat in document["materials"]) ==
-            tuple(MATERIAL_PREFIX + name for name in MATERIALS), "Unexpected material slots")
+            and 0 <= len(data) - document["buffers"][0]["byteLength"] < 4,
+            "Expected an untransformed pony body with one embedded mesh")
+    prefix = f"Pony_{color}_"
+    names = [mat["name"] for mat in document["materials"]]
+    require(len(names) == len(MATERIALS) and set(names) == {prefix + part for part in MATERIALS},
+            f"Unexpected material slots: {names}")
 
     primitives = document["meshes"][0]["primitives"]
     require([part["material"] for part in primitives] == list(range(len(MATERIALS))),
             "Expected one triangle primitive per slot")
     point_sets = []
     triangles = 0
-    for primitive, material in zip(primitives, MATERIALS):
+    for primitive in primitives:
+        material = names[primitive["material"]][len(prefix):]
         positions = accessor_values(document, data, primitive["attributes"]["POSITION"], "VEC3", {5126: "3f"})
         indices = [row[0] for row in accessor_values(
             document, data, primitive["indices"], "SCALAR", {5123: "H", 5125: "I"})]
@@ -158,8 +162,8 @@ def main():
         point_sets.append(positions)
         triangles += len(indices) // 3
 
-    document["meshes"][0]["name"] = NAME
-    document["nodes"][0] = {"mesh": 0, "skin": 0, "name": NAME}
+    document["meshes"][0]["name"] = name
+    document["nodes"][0] = {"mesh": 0, "skin": 0, "name": name}
     document["nodes"].append({"name": "Root", "children": [2, 3, 4, 5]})
     document["nodes"].extend({"name": name, "translation": pivot} for name, pivot in PIVOTS.items())
     document["scenes"][document["scene"]]["nodes"] = [0, 1]
@@ -174,7 +178,7 @@ def main():
         document, data, primitive["attributes"]["WEIGHTS_0"], "VEC4", {5126: "4f"})]
     max_error = max(abs(sum(row) - 1.0) for row in weights)
     require(max_error < 1e-7 and min(chain.from_iterable(weights)) >= 0.0, "Invalid skin weights")
-    target = SOURCE / f"{NAME}.glb"
+    target = SOURCE / f"{name}.glb"
     write_glb(target, document, data)
     axes = tuple(zip(*chain.from_iterable(point_sets)))
     bounds = [(round(100 * min(axes[i]), 6), round(100 * max(axes[i]), 6)) for i in (0, 2, 1)]
@@ -183,4 +187,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    for color in COLORS:
+        skin_body(color)

@@ -15,7 +15,7 @@ AXiaomaParticleBurst::AXiaomaParticleBurst()
 }
 
 void AXiaomaParticleBurst::InitBurst(const FLinearColor& Color, int32 Count, float BaseScale,
-    float SpeedXY, float SpeedZ, float InGravity, float InLifetime)
+    float SpeedXY, float SpeedZ, float InGravity, float InLifetime, float RimStrength)
 {
     UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     UMaterialInterface* BaseMat = XiaomaMaterials::LoadStylizedBase();
@@ -33,11 +33,12 @@ void AXiaomaParticleBurst::InitBurst(const FLinearColor& Color, int32 Count, flo
     ISMC->RegisterComponent();
     AddInstanceComponent(ISMC);
 
-    UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(BaseMat, this);
-    Mat->SetVectorParameterValue(TEXT("Color"), Color);
-    Mat->SetScalarParameterValue(TEXT("RimStrength"), 0.85f);
-    Mat->SetScalarParameterValue(TEXT("RoughnessBase"), 0.55f);
-    ISMC->SetMaterial(0, Mat);
+    PeakRimStrength = RimStrength;
+    BurstMaterial = UMaterialInstanceDynamic::Create(BaseMat, this);
+    BurstMaterial->SetVectorParameterValue(TEXT("Color"), Color);
+    BurstMaterial->SetScalarParameterValue(TEXT("RimStrength"), PeakRimStrength);
+    BurstMaterial->SetScalarParameterValue(TEXT("RoughnessBase"), 0.55f);
+    ISMC->SetMaterial(0, BurstMaterial);
 
     MaxLife = FMath::Max(0.15f, InLifetime);
     Grav = InGravity;
@@ -68,6 +69,11 @@ void AXiaomaParticleBurst::Tick(float DeltaSeconds)
     }
 
     const float Alpha = Elapsed / MaxLife;
+    if (PeakRimStrength > 1.f)
+    {
+        const float Glow = 1.f - FMath::SmoothStep(0.22f, 1.f, Alpha);
+        BurstMaterial->SetScalarParameterValue(TEXT("RimStrength"), PeakRimStrength * Glow);
+    }
     const float ScaleCurve = FMath::Sin(FMath::Min(1.f, Alpha * 2.5f) * PI * 0.5f) * (1.f - Alpha * Alpha);
     TArray<FTransform> Updated;
     Updated.SetNumUninitialized(Items.Num());
@@ -83,7 +89,7 @@ void AXiaomaParticleBurst::Tick(float DeltaSeconds)
 }
 
 void AXiaomaParticleBurst::SpawnBurst(UWorld* World, const FVector& Origin, const FLinearColor& Color,
-    int32 Count, float BaseScale, float SpeedXY, float SpeedZ, float Gravity, float Lifetime)
+    int32 Count, float BaseScale, float SpeedXY, float SpeedZ, float Gravity, float Lifetime, float RimStrength)
 {
     if (!World)
     {
@@ -91,7 +97,7 @@ void AXiaomaParticleBurst::SpawnBurst(UWorld* World, const FVector& Origin, cons
     }
     if (AXiaomaParticleBurst* Burst = World->SpawnActor<AXiaomaParticleBurst>(Origin, FRotator::ZeroRotator))
     {
-        Burst->InitBurst(Color, Count, BaseScale, SpeedXY, SpeedZ, Gravity, Lifetime);
+        Burst->InitBurst(Color, Count, BaseScale, SpeedXY, SpeedZ, Gravity, Lifetime, RimStrength);
     }
 }
 
@@ -103,21 +109,21 @@ void AXiaomaParticleBurst::SpawnFootstepDust(UWorld* World, const FVector& Locat
 
 void AXiaomaParticleBurst::SpawnPonySummonFX(UWorld* World, const FVector& Location, const FLinearColor& PonyColor)
 {
-    const FLinearColor Bright = FMath::Lerp(PonyColor, FLinearColor::White, 0.32f);
+    const FLinearColor Bright = FMath::Lerp(PonyColor, FLinearColor(1.0f, 0.86f, 0.58f), 0.39f);
     SpawnBurst(World, Location + FVector(0.f, 0.f, 24.f), Bright,
-        14, 0.14f, 130.f, 190.f, 340.f, 0.72f);
+        16, 0.104f, 122.f, 167.f, 300.f, 0.76f, 1.95f);
 }
 
 void AXiaomaParticleBurst::SpawnHeartPetFX(UWorld* World, const FVector& Location)
 {
     SpawnBurst(World, Location + FVector(0.f, 0.f, 45.f), FLinearColor(1.0f, 0.48f, 0.65f),
-        10, 0.12f, 75.f, 165.f, 120.f, 0.78f);
+        10, 0.103f, 75.f, 155.f, 120.f, 0.78f, 1.36f);
 }
 
 void AXiaomaParticleBurst::SpawnChestSparkleFX(UWorld* World, const FVector& Location)
 {
     SpawnBurst(World, Location + FVector(0.f, 0.f, 35.f), FLinearColor(1.0f, 0.84f, 0.28f),
-        12, 0.11f, 95.f, 185.f, 220.f, 0.75f);
+        14, 0.087f, 90.f, 174.f, 220.f, 0.79f, 1.85f);
 }
 
 void AXiaomaParticleBurst::SpawnConfettiCelebration(UWorld* World, const FVector& BoardCenter)

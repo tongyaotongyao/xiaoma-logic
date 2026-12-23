@@ -30,7 +30,8 @@ public:
     void SetMovementEnabled(bool bEnabled);
     void PlayInteractAnim();
     void PlaySummonAnim();
-    static constexpr float SummonWindupSeconds = 0.34f;
+    float GetSummonWindupSeconds() const;
+    static constexpr float SummonWindupSeconds = 0.68f;
     void PlayHitAnim();
     void PlayCelebrateAnim();
     void ClearCelebrateAnim();
@@ -93,6 +94,8 @@ private:
     void BuildVisuals();
     void UpdateCurrentCell();
     void UpdateAnimationState(float GroundSpeed);
+    void UpdateSummonPose();
+    void StopSummon(bool bKeepFacing = true);
 
     static FVector CellToWorld(FIntPoint Cell);
     static FIntPoint WorldToRawCell(const FVector& Location);
@@ -147,11 +150,11 @@ private:
     float BaseMoveSpeed = 230.f;
     float GaitStrideMultiplier = 1.f;
     bool bUsingAdventurerRig = false;
+    bool bUsingWandCast = false;
     float BoostRemaining = 0.f;
     float DustAccum = 0.f;
     float InteractAnimRemaining = 0.f;
     float SummonAnimRemaining = 0.f;
-    float SummonWindupRemaining = 0.f;
     float HitAnimRemaining = 0.f;
     bool bCelebrating = false;
     EHerdsmanAnimState AnimState = EHerdsmanAnimState::None;

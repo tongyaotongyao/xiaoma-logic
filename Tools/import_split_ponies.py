@@ -58,7 +58,10 @@ def source_triangles(path):
 
 def import_split_ponies(reimport=()):
     names = [f"Pony_Face_{face}" for face in FACES]
-    names += [f"Pony_{color}_{part}" for color in COLORS for part in ("Head", "Body")]
+    styles = [f"Pony_{color}_{part}" for color in COLORS for part in ("Head", "Body")]
+    names += styles
+    if reimport == ("--styles",):
+        reimport = styles
     require(set(reimport).issubset(names), f"Unknown mesh requested for reimport: {reimport}")
     asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
     for name in names:
@@ -106,25 +109,23 @@ def import_split_ponies(reimport=()):
         print("[PONY-SPLIT] " + json.dumps(data))
 
     faces = [reports[f"Pony_Face_{face}"] for face in FACES]
+    body_extents = set()
     for color in COLORS:
-        original = report(load_mesh(f"Pony_{color}"))
         body, head = (reports[f"Pony_{color}_{part}"] for part in ("Body", "Head"))
         require(abs(body["origin"][2] - body["extent"][2]) < 0.01,
                 f"{color} body does not sit at Z=0")
-        for axis, offset in enumerate(HEAD_OFFSET):
-            for sign, bound in ((-1, min), (1, max)):
-                assembled = bound(body["origin"][axis] + sign * body["extent"][axis],
-                                  head["origin"][axis] + sign * head["extent"][axis] + offset,
-                                  *(face["origin"][axis] + sign * face["extent"][axis] + offset
-                                    for face in faces))
-                legacy = original["origin"][axis] + sign * original["extent"][axis]
-                require(abs(assembled - legacy) < 5.0,
-                        f"{color} exceeds the 5 cm silhouette tolerance on axis {axis}: {assembled} vs {legacy}")
+        require(abs(body["origin"][0]) + body["extent"][0] <= 50,
+                f"{color} body exceeds the 100 cm local width of the stable doorway envelope")
+        body_extents.add(tuple(round(value, 1) for value in body["extent"]))
+        require(all(abs(head["origin"][axis]) <= head["extent"][axis]
+                    and abs(HEAD_OFFSET[axis] - body["origin"][axis]) <= body["extent"][axis]
+                    for axis in range(3)), f"{color} head pivot is outside the head or body bounds")
         triangle_count = body["triangles"] + head["triangles"] + max(face["triangles"] for face in faces)
-        require(triangle_count <= original["triangles"],
-                f"{color} has {triangle_count} triangles, more than its original full mesh")
+        require(triangle_count <= 35000,
+                f"{color} has {triangle_count} triangles, above the 35000 triangle budget")
         print(f"[PONY-SPLIT] {color} verified: up to {triangle_count} triangles")
+    require(len(body_extents) == len(COLORS), "Expected a different body envelope for each colour")
 
 
 if __name__ == "__main__":
-    import_split_ponies(reimport=sys.argv[1:])
+    import_split_ponies(reimport=tuple(sys.argv[1:]))

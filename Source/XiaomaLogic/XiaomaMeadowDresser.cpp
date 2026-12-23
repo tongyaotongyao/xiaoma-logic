@@ -106,6 +106,41 @@ void AXiaomaMeadowDresser::PopulateMeadow()
         return false;
     };
 
+    // Continue the flower beds into the two fence returns. The center and both pony lanes stay clear.
+    FRandomStream BedRandom(20261222);
+    for (const float CenterX : {-294.f, 854.f})
+    {
+        for (int32 Index = 0; Index < 22; ++Index)
+        {
+            const float X = CenterX + BedRandom.FRandRange(-37.f, 37.f);
+            const float Y = 680.f + BedRandom.FRandRange(-29.f, 23.f);
+            UInstancedStaticMeshComponent* Plant = Index % 3 == 0 ? FlowerA : (Index % 3 == 1 ? FlowerB : QFern);
+            if (Plant)
+            {
+                const float Scale = BedRandom.FRandRange(0.35f, 0.55f);
+                Plant->AddInstance(FTransform(FRotator(0.f, BedRandom.FRandRange(0.f, 360.f), 0.f),
+                    FVector(X, Y, GroundZ), FVector(Scale)));
+            }
+        }
+    }
+
+    // Two low beds frame the stone path in the foreground of the open apron.
+    for (const float CenterX : {38.f, 522.f})
+    {
+        for (int32 Index = 0; Index < 18; ++Index)
+        {
+            const float X = CenterX + BedRandom.FRandRange(-38.f, 38.f);
+            const float Y = BedRandom.FRandRange(683.f, 716.f);
+            UInstancedStaticMeshComponent* Plant = Index % 4 == 0 ? FlowerA : QGrassShort;
+            if (Plant)
+            {
+                const float Scale = BedRandom.FRandRange(0.29f, 0.41f);
+                Plant->AddInstance(FTransform(FRotator(0.f, BedRandom.FRandRange(0.f, 360.f), 0.f),
+                    FVector(X, Y, GroundZ), FVector(Scale)));
+            }
+        }
+    }
+
     // =========================================================================
     // 第一圈：贴边精修环（0 ~ 1.5m）—— 棋盘底座四边、马厩脚下点缀低矮草簇与三叶草
     // =========================================================================

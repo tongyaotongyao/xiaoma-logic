@@ -176,7 +176,57 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
         return false;
     }
     const UStaticMeshComponent* Carrier = *CarrierMesh;
+    constexpr float CastWindup = AXiaomaHerdsman::SummonWindupSeconds;
+    constexpr float CloudLandingSample = CastWindup + 1.86f;
     TestEqual(TEXT("Six ponies initially clickable"), CountClickablePonies(), 6);
+    const FVector IndoorLocation = Carrier->GetRelativeLocation();
+    TestTrue(TEXT("The summon starts with a pony in the stable"), IndoorLocation.Y > 950.f);
+    Board->StartIntroSequence();
+    const FVector IntroLocation = Carrier->GetRelativeLocation();
+    TestTrue(TEXT("A resting pony accepts a request during the intro"), Board->RequestRestingPonyExit(Colour));
+    TestTrue(TEXT("Requesting a resting pony does not teleport it"), Carrier->GetRelativeLocation().Equals(IntroLocation));
+    Board->SkipIntroSequence();
+    TestTrue(TEXT("The resting pony starts walking from its original stall"), Carrier->GetRelativeLocation().Equals(IndoorLocation));
+    double LargestExitStep = 0.0;
+    bool bExited = false;
+    for (int32 Frame = 0; Frame < 110; ++Frame)
+    {
+        const FVector Previous = Carrier->GetRelativeLocation();
+        Board->Tick(0.05f);
+        LargestExitStep = FMath::Max(LargestExitStep, FVector::Dist(Previous, Carrier->GetRelativeLocation()));
+        if (!Board->RequestRestingPonyExit(Colour))
+        {
+            bExited = true;
+            break;
+        }
+    }
+    TestTrue(FString::Printf(TEXT("Pony walks outside without teleporting (max step %.2f cm)"), LargestExitStep),
+        bExited && LargestExitStep < 9.0 && !Cloud->IsVisible());
+    Cells[Cell] = 2;
+    Board->RefreshBoard(Level, Cells, true, Cell);
+    const FVector OutdoorPickup = Carrier->GetRelativeLocation();
+    TestTrue(TEXT("After walking out, pony boards from its own doorway"),
+        OutdoorPickup.Y < 880.f && FMath::IsNearlyEqual(OutdoorPickup.X, IndoorLocation.X, 0.01));
+    Board->Tick(CloudLandingSample);
+    TestEqual(TEXT("An indoor pony can be placed without a visible pasture camera"), CountClickablePonies(), 6);
+    Cells[Cell] = 0;
+    Board->RefreshBoard(Level, Cells, true, Cell);
+    Board->Tick(CloudLandingSample);
+    TestTrue(TEXT("Recalling an indoor pickup lands clear of the stable roof"),
+        FVector::Dist2D(Carrier->GetRelativeLocation(), OutdoorPickup) < 2.f);
+
+    double LargestApronHeightStep = 0.0;
+    for (int32 Step = 0; Step < 32; ++Step)
+    {
+        const double PreviousZ = Carrier->GetRelativeLocation().Z;
+        Board->Tick(0.05f);
+        LargestApronHeightStep = FMath::Max(LargestApronHeightStep,
+            FMath::Abs(Carrier->GetRelativeLocation().Z - PreviousZ));
+    }
+    TestTrue(FString::Printf(TEXT("Pony resumes walking from the apron (largest height step %.2f cm)"), LargestApronHeightStep),
+        FVector::Dist2D(Carrier->GetRelativeLocation(), OutdoorPickup) > 0.1f && LargestApronHeightStep < 3.0);
+    Board->StartIntroSequence();
+    Board->SkipIntroSequence();
     const FVector StandbyLocation = Carrier->GetRelativeLocation();
     const auto IsAtStandby = [Carrier, StandbyLocation]()
     {
@@ -184,7 +234,7 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
         return FVector::Dist2D(Position, StandbyLocation) < 0.01f
             && FMath::Abs(Position.Z - StandbyLocation.Z) <= 2.01f;
     };
-    for (const float BeforeJump : {0.12f, 0.48f})
+    for (const float BeforeJump : {CastWindup * 0.35f, CastWindup + 0.14f})
     {
         Cells[Cell] = 2;
         Board->RefreshBoard(Level, Cells, true, Cell);
@@ -205,7 +255,7 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
         Carrier->GetRelativeLocation().Equals(StandbyLocation));
     Board->Tick(AXiaomaHerdsman::SummonWindupSeconds * 0.5f);
     TestFalse(TEXT("Cloud waits for the cast"), Cloud->IsVisible());
-    Board->Tick(0.22f);
+    Board->Tick(CastWindup * 0.5f + 0.05f);
     TestTrue(TEXT("Cloud approaches before the pony moves"), Cloud->IsVisible()
         && Carrier->GetRelativeLocation().Equals(StandbyLocation));
     TestEqual(TEXT("Pony switches to the squint at the hop"), CountVisible(TEXT("Pony_Face_Cloud")), 0);
@@ -282,15 +332,14 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     }
     Cells[Cell] = 2;
     Board->RefreshBoard(Level, Cells, true, Cell);
-    Board->Tick(1.2f);
-    Board->Tick(1.f);
+    Board->Tick(CloudLandingSample);
     TestEqual(TEXT("Landing hands off to the clickable grid pony"), CountClickablePonies(), 6);
     Board->PetPony(Level.Regions[Cell]);
     Board->Tick(0.12f);
     TestEqual(TEXT("Petting produces a happy expression"), CountVisible(TEXT("Pony_Face_Happy")), 1);
     Cells[Cell] = 0;
     Board->RefreshBoard(Level, Cells, true, Cell);
-    Board->Tick(0.65f);
+    Board->Tick(CastWindup + 0.31f);
     TestEqual(TEXT("Recall carries the pony off the board"), CountClickablePonies(), 5);
     Cells[Cell] = 2;
     Board->RefreshBoard(Level, Cells);
@@ -299,6 +348,8 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
 
     Cells[Cell] = 0;
     Board->RefreshBoard(Level, Cells);
+    Board->StartIntroSequence();
+    Board->SkipIntroSequence();
     TArray<const UStaticMeshComponent*> WaitingPonies;
     WaitingPonies.Init(nullptr, 6);
     for (const UStaticMeshComponent* Mesh : Meshes)
@@ -318,6 +369,7 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     TArray<USceneComponent*> PonyParts[6];
     const TInlineComponentArray<UPoseableMeshComponent*> PosedBodies(Board);
     TestEqual(TEXT("Only the six waiting pony carriers use the gait mesh"), PosedBodies.Num(), 6);
+    const TCHAR* GaitColours[] = {TEXT("Blue"), TEXT("Brown"), TEXT("Pink"), TEXT("Red"), TEXT("Yellow"), TEXT("Mint")};
     const FName GaitBones[4] = {TEXT("leg_front_left"), TEXT("leg_front_right"),
         TEXT("leg_hind_left"), TEXT("leg_hind_right")};
     for (int32 Index = 0; Index < WaitingPonies.Num(); ++Index)
@@ -336,6 +388,9 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
             World->DestroyWorld(false);
             return false;
         }
+        const FName ExpectedGait(*FString::Printf(TEXT("SK_PonyGaitBody_%s"), GaitColours[Index]));
+        TestEqual(TEXT("The walking pony uses the body and tail made for its own colour"),
+            GaitBodies[Index]->GetSkinnedAsset()->GetFName(), ExpectedGait);
         TestTrue(TEXT("The visible gait body leaves clicking to the original body"),
             !WaitingPonies[Index]->bRenderInMainPass && GaitBodies[Index]->IsVisible()
             && GaitBodies[Index]->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
@@ -353,11 +408,29 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     bool bSawLegPhases[6] = {};
     bool bRestedWhileDrinking[6] = {};
     bool bStayedClearOfTroughs = true;
+    TArray<FBox> StableFenceBounds;
+    TArray<FBox> MeadowFenceBounds;
+    for (const UStaticMeshComponent* Mesh : Meshes)
+    {
+        if (Mesh->ComponentHasTag(TEXT("StableFence")))
+        {
+            StableFenceBounds.Add(Mesh->CalcBounds(Mesh->GetComponentTransform()).GetBox());
+        }
+        else if (Mesh->ComponentHasTag(TEXT("MeadowFence")))
+        {
+            MeadowFenceBounds.Add(Mesh->CalcBounds(Mesh->GetComponentTransform()).GetBox());
+        }
+    }
+    TestEqual(TEXT("The stable has four capped posts and four mounted pairs of rails"), StableFenceBounds.Num(), 20);
+    TestEqual(TEXT("Both meadow fence returns are present"), MeadowFenceBounds.Num(), 8);
+    bool bClearOfStableFence = true;
+    bool bClearOfMeadowFence = true;
+    bool bExitedStable[6] = {};
     bool bStayedOffBoard = true;
     bool bReachedSideMeadow[6] = {};
     bool bFollowedTerrain = true;
     float LargestPastureStep = 0.f;
-    for (int32 Frame = 0; Frame < 1000; ++Frame)
+    for (int32 Frame = 0; Frame < 1800; ++Frame)
     {
         FVector PreviousPositions[6];
         for (int32 Index = 0; Index < WaitingPonies.Num(); ++Index)
@@ -389,8 +462,14 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
             const bool bOnGrass = Index < 3 ? Position.X < -95.f : Position.X > 655.f;
             LargestPastureStep = FMath::Max(LargestPastureStep,
                 static_cast<float>(FVector::Dist(Position, PreviousPositions[Index])));
-            // Only the two outer paths extend forward, and only from beyond the platform ends.
-            bStayedClearOfTroughs &= Position.Y >= 792.f || Position.X < -120.f || Position.X > 680.f;
+            const float ArchX = Index < 3 ? -50.f : 170.f;
+            if (Frame == 0)
+            {
+                TestTrue(TEXT("Waiting pony starts inside its stable bay"),
+                    Position.Y > 950.f && FMath::Abs(Position.X - ArchX) <= 40.f);
+            }
+            bStayedClearOfTroughs &= Position.Y <= 1275.01f;
+            bExitedStable[Index] |= PreviousPositions[Index].Y >= 930.f && Position.Y < 930.f;
             FBox PonyBox = Pony->CalcBounds(Pony->GetComponentTransform()).GetBox();
             for (const USceneComponent* Part : PonyParts[Index])
             {
@@ -399,41 +478,51 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
                     PonyBox += MeshPart->CalcBounds(MeshPart->GetComponentTransform()).GetBox();
                 }
             }
+            if (PonyBox.Min.Y <= 944.f && PonyBox.Max.Y >= 925.f)
+            {
+                for (const FBox& FenceBox : StableFenceBounds)
+                {
+                    bClearOfStableFence &= !PonyBox.Intersect(FenceBox);
+                }
+            }
+            for (const FBox& FenceBox : MeadowFenceBounds)
+            {
+                bClearOfMeadowFence &= !PonyBox.Intersect(FenceBox);
+            }
             bStayedOffBoard &= PonyBox.Max.X < -90.f || PonyBox.Min.X > 650.f
                 || PonyBox.Min.Y > 650.f || PonyBox.Max.Y < -90.f;
             bReachedSideMeadow[Index] |= Position.Y < 240.f
                 && (Index == 0 ? Position.X < -145.f : Position.X > 705.f);
-            if (Position.X < -74.f || Position.X > 634.f)
+            if (Position.Y < 910.f)
             {
                 bFollowedTerrain &= Position.Z >= -45.01f && Position.Z <= -43.5f;
-            }
-            else if (Position.X > -26.f && Position.X < 586.f)
-            {
-                bFollowedTerrain &= Position.Z >= -28.01f && Position.Z <= -26.5f;
             }
             if (bOnGrass && bCrouching && FMath::IsNearlyEqual(Position.Z, -45.0, 0.01))
             {
                 GrazingPositions[Index] = Position;
             }
-            bSawDrinking[Index] |= Position.Y < 796.f && bCrouching
-                && FMath::IsNearlyEqual(Position.Z, -28.0, 0.01)
-                && FMath::Abs(FMath::FindDeltaAngleDegrees(Pony->GetRelativeRotation().Yaw, 180.f)) < 2.f;
-            bRestedWhileDrinking[Index] |= bSawDrinking[Index] && Position.Y < 796.f && bCrouching
-                && MaxSwing < 0.1f;
+            const bool bDrinking = FMath::IsNearlyEqual(Position.Y, 1275.f, 0.01f) && bCrouching
+                && FMath::IsNearlyEqual(Position.Z, -41.0, 0.01)
+                && FMath::Abs(FMath::FindDeltaAngleDegrees(Pony->GetRelativeRotation().Yaw, 0.f)) < 2.f;
+            bSawDrinking[Index] |= bDrinking;
+            bRestedWhileDrinking[Index] |= bDrinking && MaxSwing < 0.1f;
         }
     }
     for (int32 Index = 0; Index < WaitingPonies.Num(); ++Index)
     {
+        TestTrue(TEXT("Waiting pony walks out of the stable"), bExitedStable[Index]);
         TestFalse(FString::Printf(TEXT("Pony %d grazes beyond the platform edge"), Index), GrazingPositions[Index].IsZero());
         TestTrue(FString::Printf(TEXT("Pony %d returns to drink facing the trough"), Index), bSawDrinking[Index]);
         TestTrue(FString::Printf(TEXT("Pony %d walks with staggered leg poses"), Index), bSawLegPhases[Index]);
         TestTrue(FString::Printf(TEXT("Pony %d releases its gait pose while drinking"), Index), bRestedWhileDrinking[Index]);
         AddInfo(FString::Printf(TEXT("Pony %d grazing at %s"), Index, *GrazingPositions[Index].ToString()));
     }
-    TestTrue(TEXT("Ponies settle at the height of the meadow and the platform"), bFollowedTerrain);
+    TestTrue(TEXT("Ponies settle at ground height all the way across the open meadow"), bFollowedTerrain);
     TestTrue(FString::Printf(TEXT("The largest walking step is under 6 cm per sample (measured %.2f cm)"),
         LargestPastureStep), LargestPastureStep < 6.f);
-    TestTrue(TEXT("Waiting ponies pass in front of the troughs only outside the platform"), bStayedClearOfTroughs);
+    TestTrue(TEXT("Waiting pony centers stay in front of the stable troughs"), bStayedClearOfTroughs);
+    TestTrue(TEXT("All moving ponies clear the actual rails, brackets, and capped gateposts"), bClearOfStableFence);
+    TestTrue(TEXT("All moving ponies clear both meadow fence returns"), bClearOfMeadowFence);
     TestTrue(TEXT("Waiting pony bounds stay outside the entire board plinth on every sampled step"), bStayedOffBoard);
     TestTrue(TEXT("The outer ponies walk deep into the grass on both sides of the board"),
         bReachedSideMeadow[0] && bReachedSideMeadow[5]);
@@ -459,6 +548,7 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Petting jumps at the pony's pasture position"),
         FVector::Dist2D(Carrier->GetRelativeLocation(), AwayFromHome) < 12.f
         && Carrier->GetRelativeLocation().Z > AwayFromHome.Z);
+    TestFalse(TEXT("A pony outside is ready to summon"), Board->RequestRestingPonyExit(Colour));
     Cells[Cell] = 2;
     Board->RefreshBoard(Level, Cells, true, Cell);
     TestTrue(TEXT("Summon starts from the pasture position"),
@@ -469,13 +559,20 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
         FVector::Dist2D(Carrier->GetRelativeLocation(), AwayFromHome) < 2.f && CountClickablePonies() == 6);
     Cells[Cell] = 2;
     Board->RefreshBoard(Level, Cells, true, Cell);
-    Board->Tick(2.2f);
+    Board->Tick(CloudLandingSample);
     Cells[Cell] = 0;
     Board->RefreshBoard(Level, Cells, true, Cell);
-    Board->Tick(2.2f);
-    TestTrue(TEXT("A pony summoned from grass can be recalled to the platform"), IsAtStandby());
+    Board->Tick(CloudLandingSample);
+    TestTrue(TEXT("A pony summoned from grass returns to its last outdoor position"),
+        FVector::Dist2D(Carrier->GetRelativeLocation(), AwayFromHome) < 2.f);
     Board->Tick(1.f);
-    TestTrue(TEXT("After recall the pony rests at home before leaving again"), IsAtStandby());
+    for (int32 Step = 0; Step < 20; ++Step)
+    {
+        Board->Tick(0.05f);
+    }
+    const double WalkedAfterRecall = FVector::Dist2D(Carrier->GetRelativeLocation(), AwayFromHome);
+    TestTrue(TEXT("After recall the pony resumes its pasture route"),
+        WalkedAfterRecall > 0.1 && WalkedAfterRecall < 80.0);
 
     AXiaomaHerdsman* Herdsman = World->SpawnActor<AXiaomaHerdsman>();
     const TInlineComponentArray<USkeletalMeshComponent*> CharacterMeshes(Herdsman);
@@ -541,15 +638,55 @@ bool FXiaomaPonyFlightTest::RunTest(const FString& Parameters)
     if (TestNotNull(TEXT("Wand attached to the casting hand"), WandHandle))
     {
         const USceneComponent* Wand = (*WandHandle)->GetAttachParent();
-        TestTrue(TEXT("Wand uses Adventurer's right hand bone"), Wand && Character
-            && Wand->GetAttachParent() == Character && Wand->GetAttachSocketName() == TEXT("hand_r"));
+        TestTrue(TEXT("The wand grip socket is attached to the right hand bone"), Wand && Character
+            && Wand->GetAttachParent() == Character && Wand->GetAttachSocketName() == TEXT("WandGrip")
+            && Character->GetSocketBoneName(TEXT("WandGrip")) == TEXT("hand_r"));
         TestFalse(TEXT("Wand hidden when idle"), (*WandHandle)->IsVisible());
-        Herdsman->PlaySummonAnim();
-        TestTrue(TEXT("Wand visible while casting"), (*WandHandle)->IsVisible());
-        if (Character)
+        if (Character && Wand)
         {
-            TestTrue(TEXT("Adventurer starts the custom cast at its wind-up"),
+            const FName GripShape(TEXT("WandGripRight"));
+            const FVector CastOrigin = Herdsman->GetActorLocation();
+            const FQuat CastHeading = Herdsman->GetActorQuat();
+            const FTransform LocalGrip = Wand->GetRelativeTransform();
+            const float Windup = Herdsman->GetSummonWindupSeconds();
+            Cells[Cell] = 0;
+            Board->RefreshBoard(Level, Cells);
+            Cells[Cell] = 2;
+            Herdsman->PlaySummonAnim();
+            Board->RefreshBoard(Level, Cells, true, Cell, Windup);
+            UAnimSingleNodeInstance* Animation = Character->GetSingleNodeInstance();
+            const UAnimationAsset* Cast = Animation ? Animation->GetCurrentAsset() : nullptr;
+            TestTrue(TEXT("The game plays the approved B motion"), Cast && Cast->GetFName() == TEXT("Spellcast_WandB"));
+            TestTrue(TEXT("Adventurer starts the authored cast at its windup"),
                 FMath::IsNearlyZero(Character->GetPosition(), 0.01f));
+            TestTrue(TEXT("Wand is visible while casting"), (*WandHandle)->IsVisible());
+            TestEqual(TEXT("The grip shape closes the thumb and fingers while casting"),
+                Character->GetMorphTarget(GripShape), 1.f);
+
+            Herdsman->Tick(Windup - 0.01f);
+            Board->Tick(Windup - 0.01f);
+            TestFalse(TEXT("The cloud stays hidden before the B cast releases"), Cloud->IsVisible());
+            Herdsman->Tick(0.02f);
+            Board->Tick(0.02f);
+            TestTrue(TEXT("The cloud appears at the authored release frame"), Cloud->IsVisible()
+                && FMath::IsNearlyEqual(Character->GetPosition(), 43.f / 24.f, 0.025f));
+            TestTrue(TEXT("The wand remains rigid in the socket through release"),
+                Wand->GetRelativeTransform().Equals(LocalGrip, 0.001f));
+
+            Herdsman->Tick(0.5f);
+            TestTrue(TEXT("The cast finishes at the original location and heading"),
+                Herdsman->GetActorLocation().Equals(CastOrigin, 0.1)
+                && Herdsman->GetActorQuat().Equals(CastHeading, 0.01));
+            TestFalse(TEXT("Wand hides after casting"), (*WandHandle)->IsVisible());
+            TestEqual(TEXT("Resting restores the neutral hand shape"), Character->GetMorphTarget(GripShape), 0.f);
+
+            Herdsman->PlaySummonAnim();
+            TestTrue(TEXT("Recasting starts from the same socket and opening frame"),
+                Wand->GetRelativeTransform().Equals(LocalGrip, 0.001f)
+                && FMath::IsNearlyZero(Character->GetPosition(), 0.01f));
+            Herdsman->TeleportToCell(FIntPoint(2, 2));
+            TestFalse(TEXT("Interrupting a cast hides the wand"), (*WandHandle)->IsVisible());
+            TestEqual(TEXT("Interrupting a cast restores the hand shape"), Character->GetMorphTarget(GripShape), 0.f);
         }
     }
     World->DestroyWorld(false);

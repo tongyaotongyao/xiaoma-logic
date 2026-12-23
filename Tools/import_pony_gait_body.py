@@ -1,15 +1,14 @@
-"""Import the pony gait body with UE 5.5 UnrealEditor-Cmd -run=pythonscript."""
+"""Import and verify the styled pony bodies with UE 5.5 -run=pythonscript."""
 
+import sys
 from pathlib import Path
 
 import unreal
 
 
-NAME = "SK_PonyGaitBody"
 DESTINATION = "/Game/Ponies"
-MESH_PATH = f"{DESTINATION}/{NAME}.{NAME}"
-SKELETON_PATH = f"{DESTINATION}/{NAME}_Skeleton.{NAME}_Skeleton"
-SOURCE = Path(__file__).resolve().parents[1] / "Content/ImportSource/Ponies/SM_PonyGaitBody.glb"
+SKELETON_PATH = f"{DESTINATION}/SK_PonyGaitBody_Skeleton.SK_PonyGaitBody_Skeleton"
+SOURCE = Path(__file__).resolve().parents[1] / "Content/ImportSource/Ponies"
 
 PIVOTS_CM = {
     "Root": (0.0, 0.0, 0.0),
@@ -18,7 +17,7 @@ PIVOTS_CM = {
     "leg_hind_left": (23.0, -38.0, 50.0),
     "leg_hind_right": (-23.0, -38.0, 50.0),
 }
-MATERIAL_NAMES = tuple(f"Pony_Blue_{part}" for part in ("Coat", "Hoof", "Saddle", "Trim", "Mane"))
+MATERIAL_PARTS = ("Coat", "Hoof", "Saddle", "Trim", "Mane")
 
 
 def require(condition, message):
@@ -32,9 +31,12 @@ def load_asset(path, asset_type):
     return asset
 
 
-def import_mesh():
-    require(SOURCE.is_file(), f"Missing source GLB: {SOURCE}")
+def import_mesh(name, skeleton, reimport):
+    path = SOURCE / f"{name}.glb"
+    require(path.is_file(), f"Missing source GLB: {path}")
     pipeline = unreal.new_object(unreal.InterchangeGenericAssetsPipeline)
+    shared = pipeline.get_editor_property("common_skeletal_meshes_and_animations_properties")
+    shared.set_editor_property("skeleton", skeleton)
     meshes = pipeline.get_editor_property("mesh_pipeline")
     meshes.set_editor_property("import_static_meshes", False)
     meshes.set_editor_property("import_skeletal_meshes", True)
@@ -47,16 +49,16 @@ def import_mesh():
 
     params = unreal.ImportAssetParameters()
     params.set_editor_property("is_automated", True)
-    params.set_editor_property("destination_name", NAME)
-    params.set_editor_property("replace_existing", False)
+    params.set_editor_property("destination_name", name)
+    params.set_editor_property("replace_existing", reimport)
     params.set_editor_property("override_pipelines", [unreal.SoftObjectPath(pipeline.get_path_name())])
     manager = unreal.InterchangeManager.get_interchange_manager_scripted()
-    source = manager.create_source_data(str(SOURCE))
-    success, mesh = manager.import_asset(DESTINATION, source, params)
-    require(success, f"Interchange could not import {SOURCE}")
-    require(isinstance(mesh, unreal.SkeletalMesh) and mesh.get_path_name() == MESH_PATH,
-            f"Interchange returned an unexpected mesh: {mesh}")
-    return mesh
+    source = manager.create_source_data(str(path))
+    imported = manager.import_asset(DESTINATION, source, params)
+    require(len(imported) == 1 and isinstance(imported[0], unreal.SkeletalMesh)
+            and imported[0].get_path_name() == f"{DESTINATION}/{name}.{name}",
+            f"Interchange could not import {path}: {imported}")
+    return imported[0]
 
 
 def xyz(vector):
@@ -85,7 +87,6 @@ def validate_mesh(mesh, original):
         require(max(abs(a - b) for a, b in zip(xyz(value), xyz(expected))) < 0.05,
                 f"Gait and original body bounds differ: {bounds} vs {original_bounds}")
     require(abs(bounds.origin.z - bounds.box_extent.z) < 0.01, f"Body is off the ground: {bounds}")
-    return skeleton
 
 
 def body_materials(mesh, materials, assign):
@@ -105,25 +106,30 @@ def body_materials(mesh, materials, assign):
 
 def main():
     library = unreal.EditorAssetLibrary
-    original_name = "Pony_Blue_Body"
-    original = load_asset(f"{DESTINATION}/{original_name}.{original_name}", unreal.StaticMesh)
-    materials = {name: load_asset(f"{DESTINATION}/{name}.{name}", unreal.MaterialInterface)
-                 for name in MATERIAL_NAMES}
-    already_imported = library.does_asset_exist(MESH_PATH)
-    if already_imported:
-        mesh = load_asset(MESH_PATH, unreal.SkeletalMesh)
-    else:
-        require(not library.does_asset_exist(SKELETON_PATH),
-                f"{SKELETON_PATH} already exists without its mesh")
-        mesh = import_mesh()
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from import_split_ponies import COLORS, import_split_ponies
 
-    skeleton = validate_mesh(mesh, original)
-    body_materials(mesh, materials, assign=not already_imported)
-    if not already_imported:
-        for asset in (skeleton, mesh):
-            require(library.save_loaded_asset(asset, only_if_is_dirty=False),
-                    f"Could not save {asset.get_path_name()}")
-    unreal.log(f"PONY_GAIT_BODY_IMPORT_OK {MESH_PATH}")
+    reimport = "--styles" in sys.argv[1:]
+    import_split_ponies(reimport=("--styles",) if reimport else ())
+    skeleton = load_asset(SKELETON_PATH, unreal.Skeleton)
+    for color in COLORS:
+        original = load_asset(f"{DESTINATION}/Pony_{color}_Body", unreal.StaticMesh)
+        materials = {f"Pony_{color}_{part}": load_asset(f"{DESTINATION}/Pony_{color}_{part}",
+                                                       unreal.MaterialInterface)
+                     for part in MATERIAL_PARTS}
+        name = f"SK_PonyGaitBody_{color}"
+        mesh_path = f"{DESTINATION}/{name}.{name}"
+        already_imported = library.does_asset_exist(mesh_path)
+        needs_import = reimport or not already_imported
+        if needs_import:
+            mesh = import_mesh(name, skeleton, reimport=already_imported)
+        else:
+            mesh = load_asset(mesh_path, unreal.SkeletalMesh)
+        validate_mesh(mesh, original)
+        body_materials(mesh, materials, assign=needs_import)
+        if needs_import:
+            require(library.save_loaded_asset(mesh, only_if_is_dirty=False), f"Could not save {mesh_path}")
+        unreal.log(f"PONY_GAIT_BODY_IMPORT_OK {mesh_path}")
 
 
 if __name__ == "__main__":

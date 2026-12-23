@@ -106,6 +106,7 @@ public:
         ActiveCells.Reset();
         ActiveStepCount = 0;
         ActiveHintsUsed = 0;
+        ActiveSummonsUsed = 0;
         ActiveWrongAttempts = 0;
         ActiveHintTokens = 0;
         ActivePettedMask = 0;
@@ -244,6 +245,9 @@ public:
 
     UPROPERTY(SaveGame)
     int32 ActiveHintsUsed = 0;
+
+    UPROPERTY(SaveGame)
+    int32 ActiveSummonsUsed = 0;
 
     UPROPERTY(SaveGame)
     int32 ActiveWrongAttempts = 0;

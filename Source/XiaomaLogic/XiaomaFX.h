@@ -5,6 +5,7 @@
 #include "XiaomaFX.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 
 /**
  * 轻量风格化 3D 卡通粒子爆发器（星光/烟尘/小马召唤/爱心光点），
@@ -20,7 +21,7 @@ public:
     virtual void Tick(float DeltaSeconds) override;
 
     static void SpawnBurst(UWorld* World, const FVector& Origin, const FLinearColor& Color,
-        int32 Count, float BaseScale, float SpeedXY, float SpeedZ, float Gravity, float Lifetime);
+        int32 Count, float BaseScale, float SpeedXY, float SpeedZ, float Gravity, float Lifetime, float RimStrength = 0.85f);
 
     /** 主角移动脚下白色卡通小烟尘 */
     static void SpawnFootstepDust(UWorld* World, const FVector& Location);
@@ -45,11 +46,15 @@ private:
     UPROPERTY()
     TObjectPtr<UInstancedStaticMeshComponent> ISMC;
 
+    UPROPERTY()
+    TObjectPtr<UMaterialInstanceDynamic> BurstMaterial;
+
     TArray<FParticleItem> Items;
+    float PeakRimStrength = 0.85f;
     float Elapsed = 0.f;
     float MaxLife = 0.7f;
     float Grav = 320.f;
 
     void InitBurst(const FLinearColor& Color, int32 Count, float BaseScale,
-        float SpeedXY, float SpeedZ, float InGravity, float InLifetime);
+        float SpeedXY, float SpeedZ, float InGravity, float InLifetime, float RimStrength);
 };
